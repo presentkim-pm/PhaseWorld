@@ -102,12 +102,18 @@ final class PhaseWorld extends PluginBase{
         $this->worldTemplates = [];
     }
 
-    public function loadTemplatesFromDirectory(string $dir) : void{
+    /**
+     * Loads every world folder in the directory that is not loaded as a template yet.
+     *
+     * @return int The number of newly loaded templates
+     */
+    public function loadTemplatesFromDirectory(string $dir) : int{
         $files = scandir($dir);
         if($files === false){
-            return;
+            return 0;
         }
 
+        $loaded = 0;
         foreach(array_diff($files, ['.', '..']) as $file){
             $path = $dir . $file;
             if(is_dir($path)){
@@ -117,11 +123,13 @@ final class PhaseWorld extends PluginBase{
                 $this->getLogger()->info("Auto-loading template: $file");
                 if($this->loadTemplate($file, $path)){
                     $this->getLogger()->info("Loaded template: $file");
+                    ++$loaded;
                 }else{
                     $this->getLogger()->warning("Failed to load template: $file");
                 }
             }
         }
+        return $loaded;
     }
 
     private function cleanupStaleInstances() : void{
