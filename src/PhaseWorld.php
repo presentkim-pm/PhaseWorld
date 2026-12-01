@@ -38,6 +38,7 @@ use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
 use pocketmine\utils\Utils;
 use pocketmine\world\format\io\ChunkData;
+use pocketmine\world\World;
 
 final class PhaseWorld extends PluginBase{
     use SingletonTrait;
@@ -192,6 +193,31 @@ final class PhaseWorld extends PluginBase{
         }
     }
 
+    /**
+     * Unloads the instance world, which moves the players in it to the default world and deletes the instance.
+     *
+     * @param string $instanceName The instance name (`template#id`); a world name with the
+     *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
+     *
+     * @return bool false if there is no such instance or a plugin cancelled the unload
+     */
+    public function closeInstance(string $instanceName) : bool{
+        $world = $this->getInstanceWorld($instanceName);
+        return $world !== null && $this->getServer()->getWorldManager()->unloadWorld($world);
+    }
+
+    /**
+     * @param string $instanceName The instance name (`template#id`); a world name with the
+     *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
+     */
+    public function getInstanceWorld(string $instanceName) : ?World{
+        $worldName = self::PHASE_INSTANCE_DIR . basename($instanceName);
+        if(!isset($this->instances[$worldName])){
+            return null;
+        }
+        return $this->getServer()->getWorldManager()->getWorldByName($worldName);
+    }
+
     public function getTemplate(string $name) : ?TemplateData{
         return $this->worldTemplates[$name] ?? null;
     }
@@ -241,6 +267,11 @@ final class PhaseWorld extends PluginBase{
     /** @return array<string, string> world name => template name */
     public function getInstances() : array{
         return $this->instances;
+    }
+
+    /** @return string[] The instance names (`template#id`), without the {@link PHASE_INSTANCE_DIR} prefix */
+    public function getInstanceNames() : array{
+        return array_map(basename(...), array_keys($this->instances));
     }
 
     /** @return array<string, TemplateData> template name => template data */
