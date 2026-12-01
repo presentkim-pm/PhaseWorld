@@ -6,7 +6,9 @@
   "require": {
     "php": "^8.4",
     "presentkim/libasynform": "^2.0",
+    "presentkim/libcommand": "^3.1",
     "presentkim/libmultilingual": "^2.1",
+    "presentkim/play-sound-utils": "^4.1",
     "sof3/await-generator": "^3.6.1"
   },
   "require-dev": {

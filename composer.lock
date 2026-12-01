@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2c1ec231d192db56638a0856d2b2a815",
+    "content-hash": "cfdb06254a4144fedcb04353fe40d077",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -999,6 +999,45 @@
             "time": "2026-11-27T03:45:28+00:00"
         },
         {
+            "name": "presentkim/libcommand",
+            "version": "3.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/presentkim-pm/libcommand.git",
+                "reference": "7546a760d480bc764bd5aa367a17b2c0c9eb0ef8"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/presentkim-pm/libcommand/zipball/7546a760d480bc764bd5aa367a17b2c0c9eb0ef8",
+                "reference": "7546a760d480bc764bd5aa367a17b2c0c9eb0ef8",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.4",
+                "pocketmine/pocketmine-mp": "^5.0"
+            },
+            "require-dev": {
+                "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpunit/phpunit": "^12.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "kim\\present\\lib\\command\\": "src/kim/present/lib/command/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Command library for PocketMine-MP: typed parameters, overloads, subcommands and client-side autocompletion",
+            "support": {
+                "issues": "https://github.com/presentkim-pm/libcommand/issues",
+                "source": "https://github.com/presentkim-pm/libcommand/tree/3.1.0"
+            },
+            "time": "2026-12-01T21:01:28+00:00"
+        },
+        {
             "name": "presentkim/libmultilingual",
             "version": "2.1.0",
             "source": {
@@ -1038,6 +1077,48 @@
                 "source": "https://github.com/presentkim-pm/libmultilingual/tree/2.1.0"
             },
             "time": "2026-12-01T15:04:54+00:00"
+        },
+        {
+            "name": "presentkim/play-sound-utils",
+            "version": "4.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/presentkim-pm/play-sound-utils.git",
+                "reference": "66d7406e770d093d6ba6bbf45c74b7d0656cfd5c"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/presentkim-pm/play-sound-utils/zipball/66d7406e770d093d6ba6bbf45c74b7d0656cfd5c",
+                "reference": "66d7406e770d093d6ba6bbf45c74b7d0656cfd5c",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.4",
+                "pocketmine/pocketmine-mp": "^5.0"
+            },
+            "require-dev": {
+                "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpunit/phpunit": "^12.0"
+            },
+            "bin": [
+                "tools/prune-vanilla-play-sounds-phar.php"
+            ],
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "kim\\present\\utils\\playsound\\": "src/kim/present/utils/playsound/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Play any vanilla or custom sound to players in one line for axolotl-pm/PocketMine-MP",
+            "support": {
+                "issues": "https://github.com/presentkim-pm/play-sound-utils/issues",
+                "source": "https://github.com/presentkim-pm/play-sound-utils/tree/4.1.0"
+            },
+            "time": "2026-12-01T20:55:01+00:00"
         },
         {
             "name": "ramsey/collection",
