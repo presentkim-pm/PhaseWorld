@@ -29,6 +29,7 @@ namespace kim\present\phaseworld;
 
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use kim\present\phaseworld\command\PhaseWorldCommand;
+use kim\present\phaseworld\command\PhaseWorldCommandCompleter;
 use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
@@ -52,6 +53,8 @@ final class PhaseWorld extends PluginBase{
 
     /** @var array<string, string> world name (with the instance directory prefix) => template name */
     private array $instances = [];
+
+    private ?PhaseWorldCommandCompleter $completer = null;
 
     protected function onLoad() : void{
         self::setInstance($this);
@@ -79,7 +82,9 @@ final class PhaseWorld extends PluginBase{
             }
         ), 1);
 
-        $this->getServer()->getCommandMap()->register($this->getName(), new PhaseWorldCommand($this));
+        $command = new PhaseWorldCommand($this);
+        $this->getServer()->getCommandMap()->register($this->getName(), $command);
+        $this->completer = new PhaseWorldCommandCompleter($this, $command);
     }
 
     protected function onDisable() : void{
@@ -171,6 +176,7 @@ final class PhaseWorld extends PluginBase{
         }
 
         $this->instances[$worldName] = $templateName;
+        $this->completer?->syncNames();
 
         $world = $this->getServer()->getWorldManager()->getWorldByName($worldName);
         if($world !== null){
@@ -189,6 +195,9 @@ final class PhaseWorld extends PluginBase{
     public function removeInstance(string $instanceName) : void{
         $instanceName = basename($instanceName);
         unset($this->instances[self::PHASE_INSTANCE_DIR . $instanceName]);
+        if($this->isEnabled()){
+            $this->completer?->syncNames();
+        }
 
         $worldDir = $this->getServer()->getDataPath() . "worlds/" . self::PHASE_INSTANCE_DIR . $instanceName;
         if(!is_dir($worldDir)){
@@ -261,6 +270,7 @@ final class PhaseWorld extends PluginBase{
             $provider->getWorldMinY(),
             $provider->getWorldMaxY()
         );
+        $this->completer?->syncNames();
 
         return true;
     }
