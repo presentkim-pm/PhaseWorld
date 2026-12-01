@@ -48,7 +48,7 @@
 ## Downloads
 
 Download `PhaseWorld.phar` from [Github Releases][releases-url]. The libraries it uses (`presentkim/libasynform`,
-`presentkim/libmultilingual`, `sof3/await-generator`) are bundled into the phar.
+`presentkim/libcommand`, `presentkim/libmultilingual`, `presentkim/play-sound-utils`, `sof3/await-generator`) are bundled into the phar.
 
 For development, `composer install` then `composer test` runs the PHPUnit tests.
 
@@ -72,7 +72,11 @@ For development, `composer install` then `composer test` runs the PHPUnit tests.
   server started (already loaded templates are kept).
 
 The command needs the `phaseworld.command` permission (default: op). The client auto-completes the sub commands, the
-template names and the instance names.
+template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.1`: it merges
+its overloads into the command list, so it works along with other command completion plugins.
+
+When a player joins an instance, its template name and id are shown as a title with a success sound after the camera
+fade (at once without CameraAPI). Creating an instance plays a confirm sound, and a failed command plays an error sound.
 
 ### Languages
 

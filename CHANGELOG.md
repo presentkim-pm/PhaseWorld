@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.2.0 (2026-12-01)
+
+### ✨ New features
+- `/phaseworld` is built on [libcommand](https://github.com/presentkim-pm/libcommand) 3.1: the sub commands are overloads with
+  typed parameters, and the template and instance names are dynamic enums (`phaseworld.template`, `phaseworld.instance`)
+  that are updated when templates are loaded and instances are created or closed. The overloads are merged into the packet,
+  so the command lives with other command completion plugins.
+- Joining an instance shows its template name as the title and its id as the subtitle, with a success sound, when the camera
+  fade is over (at once without CameraAPI). Creating an instance plays a confirm sound, and every failure plays an error
+  sound. Only players get the title and the sounds ([play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) 4.1).
+- The messages of libcommand (usage, invalid argument, ...) are translated into Korean.
+
+### 🔄 Changes
+- A wrong sub command or argument shows the usage of libcommand (`Usage: /phaseworld <list | create | ...>`) instead of the
+  plugin's own usage message. The permission (`phaseworld.command`), the aliases and what the sub commands do are the same.
+- The locale key `phaseworld.command.description` is now `commands.phaseworld.description`, and the unused
+  `phaseworld.command.usage` and `phaseworld.command.join.usage` are removed.
+- The plugin no longer rewrites `AvailableCommandsPacket` itself (`PhaseWorldCommandCompleter` is removed).
+
 ## 2.1.0 (2026-12-01)
 
 ### ✨ New features
