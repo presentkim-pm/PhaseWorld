@@ -48,7 +48,7 @@
 ## Downloads
 
 Download `PhaseWorld.phar` from [Github Releases][releases-url]. The libraries it uses (`presentkim/libasynform`,
-`sof3/await-generator`) are bundled into the phar.
+`presentkim/libmultilingual`, `sof3/await-generator`) are bundled into the phar.
 
 For development, `composer install` then `composer test` runs the PHPUnit tests.
 
@@ -62,12 +62,22 @@ For development, `composer install` then `composer test` runs the PHPUnit tests.
 
 ### Commands
 
-* `/phaseworld list [template|instance]`: List loaded templates or active instances.
-* `/phaseworld create <template_name>`: Create a new instance from a template and teleport to it.
+* `/phaseworld list [template|instance]`: List the loaded templates and the active instances (both without an argument).
+* `/phaseworld create [template]`: Create a new instance from a template and teleport to it. Without a template, a
+  player gets a form to pick one.
+* `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists them.
+* `/phaseworld close [instance]`: Close an instance: the players in it are moved to the default world and its folder
+  is deleted. Without an instance, a player closes the instance they are in.
 * `/phaseworld reload`: Load the template worlds that were added to `plugin_data/PhaseWorld/templates/` after the
   server started (already loaded templates are kept).
 
-The command needs the `phaseworld.command` permission (default: op). Sub commands are not auto-completed by the client.
+The command needs the `phaseworld.command` permission (default: op). The client auto-completes the sub commands, the
+template names and the instance names.
+
+### Languages
+
+Messages follow each player's language (English and Korean are included), using
+[libmultilingual](https://github.com/presentkim-pm/libmultilingual). Other languages fall back to English.
 
 ## 🧩 API for Developers
 
@@ -116,15 +126,15 @@ if ($worldName !== null) {
 
 ### Cleaning Up
 
-Instances are removed automatically when their world is unloaded and when the server stops; stale instance folders
-left by a crash are deleted on the next start. To get rid of an instance yourself, unload its world, which deletes
-the instance folder asynchronously:
+Instances are removed automatically when their world is unloaded and when the plugin is disabled or the server stops;
+stale instance folders left by a crash are deleted on the next start. To close an instance yourself:
 
 ```php
-$world = $plugin->getServer()->getWorldManager()->getWorldByName($worldName);
-if($world !== null){
-    $plugin->getServer()->getWorldManager()->unloadWorld($world, true);
-}
+// Moves the players in it to the default world, unloads the world and deletes the instance folder
+$plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such instance or the unload was cancelled
+
+// The world of an instance, or null
+$world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 ```
 
 ### Events
