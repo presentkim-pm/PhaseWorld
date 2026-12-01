@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld;
 
+use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use kim\present\phaseworld\command\PhaseWorldCommand;
 use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
@@ -41,6 +42,7 @@ use pocketmine\world\format\io\ChunkData;
 use pocketmine\world\World;
 
 final class PhaseWorld extends PluginBase{
+    use MultilingualPluginTrait;
     use SingletonTrait;
 
     public const PHASE_INSTANCE_DIR = ".phase_instance/";
