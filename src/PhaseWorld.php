@@ -27,9 +27,9 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld;
 
+use kim\present\lib\command\completion\CompletionRegistry;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use kim\present\phaseworld\command\PhaseWorldCommand;
-use kim\present\phaseworld\command\PhaseWorldCommandCompleter;
 use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
@@ -54,7 +54,7 @@ final class PhaseWorld extends PluginBase{
     /** @var array<string, string> world name (with the instance directory prefix) => template name */
     private array $instances = [];
 
-    private ?PhaseWorldCommandCompleter $completer = null;
+    private ?PhaseWorldCommand $command = null;
 
     protected function onLoad() : void{
         self::setInstance($this);
@@ -82,9 +82,9 @@ final class PhaseWorld extends PluginBase{
             }
         ), 1);
 
-        $command = new PhaseWorldCommand($this);
-        $this->getServer()->getCommandMap()->register($this->getName(), $command);
-        $this->completer = new PhaseWorldCommandCompleter($this, $command);
+        CompletionRegistry::getInstance()->activate($this);
+        $this->command = new PhaseWorldCommand($this);
+        $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
     }
 
     protected function onDisable() : void{
@@ -176,7 +176,7 @@ final class PhaseWorld extends PluginBase{
         }
 
         $this->instances[$worldName] = $templateName;
-        $this->completer?->syncNames();
+        $this->command?->syncNames();
 
         $world = $this->getServer()->getWorldManager()->getWorldByName($worldName);
         if($world !== null){
@@ -196,7 +196,7 @@ final class PhaseWorld extends PluginBase{
         $instanceName = basename($instanceName);
         unset($this->instances[self::PHASE_INSTANCE_DIR . $instanceName]);
         if($this->isEnabled()){
-            $this->completer?->syncNames();
+            $this->command?->syncNames();
         }
 
         $worldDir = $this->getServer()->getDataPath() . "worlds/" . self::PHASE_INSTANCE_DIR . $instanceName;
@@ -270,7 +270,7 @@ final class PhaseWorld extends PluginBase{
             $provider->getWorldMinY(),
             $provider->getWorldMaxY()
         );
-        $this->completer?->syncNames();
+        $this->command?->syncNames();
 
         return true;
     }

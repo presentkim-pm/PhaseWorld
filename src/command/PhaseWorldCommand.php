@@ -28,46 +28,132 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\command;
 
 use kim\present\cameraapi\Camera;
+use kim\present\lib\command\BaseCommand;
+use kim\present\lib\command\config\CommandConfigData;
+use kim\present\lib\command\enum\Enum;
+use kim\present\lib\command\enum\EnumFactory;
+use kim\present\lib\command\overload\NamedOverload;
+use kim\present\lib\command\overload\Overload;
+use kim\present\lib\command\parameter\defaults\StringParameter;
+use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\libasynform\SimpleForm;
 use kim\present\phaseworld\PhaseWorld;
-use pocketmine\command\Command;
+use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\form\FormValidationException;
+use pocketmine\permission\Permission;
+use pocketmine\permission\PermissionManager;
 use pocketmine\player\Player;
+use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\World;
 use SOFe\AwaitGenerator\Await;
 
-final class PhaseWorldCommand extends Command{
+final class PhaseWorldCommand extends BaseCommand{
+    public const PERMISSION = "phaseworld.command";
+
+    public const TEMPLATE_ENUM = "phaseworld.template";
+    public const INSTANCE_ENUM = "phaseworld.instance";
+    public const LIST_TYPE_ENUM = "phaseworld.listType";
+
+    /** Length of the camera fade of a join in ticks (in 0.3s + stay 0.1s + out 0.3s) */
+    private const FADE_TICKS = 14;
+
+    private readonly Enum $templateEnum;
+    private readonly Enum $instanceEnum;
 
     public function __construct(
         private readonly PhaseWorld $plugin
     ){
         parent::__construct(
             "phaseworld",
-            "PhaseWorld main command",
-            "/phaseworld <list|create|join|close|reload>",
-            ["phase"]
+            $plugin,
+            new CommandConfigData("phaseworld", [
+                "name" => "phaseworld",
+                "permission" => "op",
+                "aliases" => ["phase"]
+            ]),
+            new ClosureMessageTranslator(
+                static function(string $id, array $params, ?CommandSender $sender) use ($plugin) : ?string{
+                    $translated = $plugin->translate($id, $params, $sender);
+                    return $translated === $id ? null : $translated; // null falls back to the English default
+                }
+            )
         );
-        $this->setPermission("phaseworld.command");
+        // Keeps the permission and the `phaseworld.command` of plugin.yml, instead of `phaseworld.cmd`
+        $this->mainPermission = self::PERMISSION;
+        $this->setPermission(self::PERMISSION);
+
+        $factory = EnumFactory::getInstance();
+        $this->templateEnum = $factory->set(self::TEMPLATE_ENUM, $this->getTemplateValues(), true);
+        $this->instanceEnum = $factory->set(self::INSTANCE_ENUM, $this->getInstanceValues(), true);
+        $listTypeEnum = $factory->set(self::LIST_TYPE_ENUM, ["template" => "template", "instance" => "instance"]);
+
+        // /phaseworld list [template|instance]
+        $this->addOverload((new NamedOverload($this, "list"))
+            ->addParameter((new StringParameter("type", true))->setEnum($listTypeEnum))
+            ->setHandler($this->executeList(...))
+        );
+        // /phaseworld create [template]
+        $this->addOverload((new NamedOverload($this, "create"))
+            ->addParameter((new StringParameter("template", true))->setEnum($this->templateEnum))
+            ->setHandler($this->executeCreate(...))
+        );
+        // /phaseworld join [instance]
+        $this->addOverload((new NamedOverload($this, "join"))
+            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
+            ->setHandler($this->executeJoin(...))
+        );
+        // /phaseworld close [instance]
+        $this->addOverload((new NamedOverload($this, "close"))
+            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
+            ->setHandler($this->executeClose(...))
+        );
+        // /phaseworld reload
+        $this->addOverload((new NamedOverload($this, "reload"))
+            ->setHandler($this->executeReload(...))
+        );
     }
 
-    public function execute(CommandSender $sender, string $commandLabel, array $args) : void{
-        match (strtolower(array_shift($args) ?? "")) {
-            "list" => $this->executeList($sender, $args),
-            "create" => $this->executeCreate($sender, $args),
-            "join" => $this->executeJoin($sender, $args),
-            "close" => $this->executeClose($sender, $args),
-            "reload" => $this->executeReload($sender),
-            default => $this->sendMessage($sender, "phaseworld.command.usage")
-        };
-    }
-
-    /** @param string[] $args */
-    private function executeList(CommandSender $sender, array $args) : void{
-        $type = strtolower($args[0] ?? "");
-        if(!in_array($type, ["", "template", "instance"], true)){
-            $this->sendMessage($sender, "phaseworld.command.list.usage");
+    /**
+     * The permissions of the sub commands are children of `phaseworld.command`, so that whoever has the permission of
+     * the command can use every sub command like before.
+     */
+    public function recalculatePermission(string $permissionName, string $default) : void{
+        if(!str_starts_with($permissionName, self::PERMISSION . ".")){
             return;
+        }
+
+        $manager = PermissionManager::getInstance();
+        if($manager->getPermission($permissionName) === null){
+            $manager->addPermission(new Permission($permissionName));
+        }
+        $manager->getPermission(self::PERMISSION)?->addChild($permissionName, true);
+    }
+
+    /** Updates the template and instance names the clients complete, call it whenever one of them changes */
+    public function syncNames() : void{
+        $this->templateEnum->setAll($this->getTemplateValues());
+        $this->instanceEnum->setAll($this->getInstanceValues());
+    }
+
+    /** @return array<string, string> */
+    private function getTemplateValues() : array{
+        $names = array_map(strval(...), array_keys($this->plugin->getTemplates()));
+        return array_combine($names, $names);
+    }
+
+    /** @return array<string, string> */
+    private function getInstanceValues() : array{
+        $names = $this->plugin->getInstanceNames();
+        return array_combine($names, $names);
+    }
+
+    /** @param array<int|string, mixed> $args */
+    private function executeList(CommandSender $sender, array $args, Overload $overload) : bool{
+        $type = strtolower($args["type"] ?? "");
+        if(!in_array($type, ["", "template", "instance"], true)){
+            $this->sendFailure($sender, "phaseworld.command.list.usage");
+            return true;
         }
 
         if($type !== "instance"){
@@ -84,89 +170,100 @@ final class PhaseWorldCommand extends Command{
                 implode(", ", $instanceNames)
             ]);
         }
+        return true;
     }
 
-    /** @param string[] $args */
-    private function executeCreate(CommandSender $sender, array $args) : void{
-        if(($args[0] ?? "") === ""){
+    /** @param array<int|string, mixed> $args */
+    private function executeCreate(CommandSender $sender, array $args, Overload $overload) : bool{
+        $name = $args["template"] ?? "";
+        if($name === ""){
             if($sender instanceof Player){
                 $this->sendTemplateListForm($sender);
             }else{
-                $this->sendMessage($sender, "phaseworld.command.create.usage");
+                $this->sendFailure($sender, "phaseworld.command.create.usage");
             }
-            return;
+            return true;
         }
 
-        $templateName = strtolower($args[0]);
+        $templateName = strtolower($name);
         if($this->plugin->getTemplate($templateName) === null){
-            $this->sendMessage($sender, "phaseworld.command.create.notFound", [$templateName]);
-            return;
+            $this->sendFailure($sender, "phaseworld.command.create.notFound", [$templateName]);
+            return true;
         }
 
         $this->createInstance($sender, $templateName);
+        return true;
     }
 
-    /** @param string[] $args */
-    private function executeJoin(CommandSender $sender, array $args) : void{
+    /** @param array<int|string, mixed> $args */
+    private function executeJoin(CommandSender $sender, array $args, Overload $overload) : bool{
         if(!$sender instanceof Player){
             $this->sendMessage($sender, "phaseworld.command.onlyPlayer");
-            return;
+            return true;
         }
 
-        if(($args[0] ?? "") === ""){
+        $name = $args["instance"] ?? "";
+        if($name === ""){
             $this->sendInstanceListForm($sender);
-            return;
+            return true;
         }
 
-        $world = $this->plugin->getInstanceWorld($args[0]);
+        $world = $this->plugin->getInstanceWorld($name);
         if($world === null){
-            $this->sendMessage($sender, "phaseworld.command.instance.notFound", [$args[0]]);
-            return;
+            $this->sendFailure($sender, "phaseworld.command.instance.notFound", [$name]);
+            return true;
         }
 
         $this->teleportToInstance($sender, $world);
+        return true;
     }
 
-    /** @param string[] $args */
-    private function executeClose(CommandSender $sender, array $args) : void{
-        $instanceName = $args[0] ?? "";
+    /** @param array<int|string, mixed> $args */
+    private function executeClose(CommandSender $sender, array $args, Overload $overload) : bool{
+        $instanceName = $args["instance"] ?? "";
         if($instanceName === ""){
             // Without a name, a player closes the instance they are in
             $world = $sender instanceof Player ? $sender->getWorld() : null;
             if($world === null || $this->plugin->getInstanceWorld($world->getFolderName()) !== $world){
-                $this->sendMessage($sender, "phaseworld.command.close.usage");
-                return;
+                $this->sendFailure($sender, "phaseworld.command.close.usage");
+                return true;
             }
             $instanceName = basename($world->getFolderName());
         }
 
         $instanceName = basename($instanceName);
         if($this->plugin->getInstanceWorld($instanceName) === null){
-            $this->sendMessage($sender, "phaseworld.command.instance.notFound", [$instanceName]);
-            return;
+            $this->sendFailure($sender, "phaseworld.command.instance.notFound", [$instanceName]);
+            return true;
         }
 
         if($this->plugin->closeInstance($instanceName)){
             $this->sendMessage($sender, "phaseworld.command.close.success", [$instanceName]);
         }else{
-            $this->sendMessage($sender, "phaseworld.command.close.failed", [$instanceName]);
+            $this->sendFailure($sender, "phaseworld.command.close.failed", [$instanceName]);
         }
+        return true;
     }
 
-    private function executeReload(CommandSender $sender) : void{
+    /** @param array<int|string, mixed> $args */
+    private function executeReload(CommandSender $sender, array $args, Overload $overload) : bool{
         $loaded = $this->plugin->loadTemplatesFromDirectory($this->plugin->getDataFolder() . "templates/");
         $this->sendMessage($sender, "phaseworld.command.reload.success", [$loaded]);
+        return true;
     }
 
     /** Creates an instance of the template, and moves the sender into it if it is a player */
     private function createInstance(CommandSender $sender, string $templateName) : void{
         $worldName = $this->plugin->createInstance($templateName);
         if($worldName === null){
-            $this->sendMessage($sender, "phaseworld.command.create.failed", [$templateName]);
+            $this->sendFailure($sender, "phaseworld.command.create.failed", [$templateName]);
             return;
         }
 
         $this->sendMessage($sender, "phaseworld.command.create.success", [basename($worldName)]);
+        if($sender instanceof Player){
+            FeedbackSounds::confirm()->send($sender);
+        }
         $world = $this->plugin->getServer()->getWorldManager()->getWorldByName($worldName);
         if($sender instanceof Player && $world !== null){
             $this->teleportToInstance($sender, $world);
@@ -178,8 +275,8 @@ final class PhaseWorldCommand extends Command{
             $templateNames = array_keys($this->plugin->getTemplates());
 
             $form = SimpleForm::create(
-                $this->translate("phaseworld.form.create.title", [], $player),
-                $this->translate("phaseworld.form.create.content", [], $player)
+                $this->getMessage("phaseworld.form.create.title", [], $player),
+                $this->getMessage("phaseworld.form.create.content", [], $player)
             );
             foreach($templateNames as $name){
                 $form->addButton($name);
@@ -197,8 +294,8 @@ final class PhaseWorldCommand extends Command{
             $instanceNames = $this->plugin->getInstanceNames();
 
             $form = SimpleForm::create(
-                $this->translate("phaseworld.form.join.title", [], $player),
-                $this->translate("phaseworld.form.join.content", [], $player)
+                $this->getMessage("phaseworld.form.join.title", [], $player),
+                $this->getMessage("phaseworld.form.join.content", [], $player)
             );
             foreach($instanceNames as $name){
                 $form->addButton($name);
@@ -209,7 +306,7 @@ final class PhaseWorldCommand extends Command{
                 // The instance may have been closed while the form was open
                 $world = $this->plugin->getInstanceWorld($instanceNames[$response]);
                 if($world === null){
-                    $this->sendMessage($player, "phaseworld.command.instance.notFound", [$instanceNames[$response]]);
+                    $this->sendFailure($player, "phaseworld.command.instance.notFound", [$instanceNames[$response]]);
                     return;
                 }
                 $this->teleportToInstance($player, $world);
@@ -218,11 +315,13 @@ final class PhaseWorldCommand extends Command{
     }
 
     /**
-     * Teleports the player to the given world's safe spawn with a short camera fade effect.
+     * Teleports the player to the given world's safe spawn with a short camera fade effect, and shows the instance
+     * name with a sound when the fade is over (at once without CameraAPI).
      */
     private function teleportToInstance(Player $player, World $world) : void{
+        $fade = class_exists(Camera::class);
         // Apply a quick fade transition using CameraAPI
-        if(class_exists(Camera::class)){
+        if($fade){
             Camera::of($player)
                   ->fade()
                   ->in(0.3)
@@ -232,16 +331,47 @@ final class PhaseWorldCommand extends Command{
         }
 
         $player->teleport($world->getSafeSpawn());
-        $this->sendMessage($player, "phaseworld.command.join.success", [basename($world->getFolderName())]);
+        $instanceName = basename($world->getFolderName());
+        $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
+
+        if(!$fade){
+            $this->sendJoinFeedback($player, $world, $instanceName);
+            return;
+        }
+        $this->plugin->getScheduler()->scheduleDelayedTask(
+            new ClosureTask(fn() => $this->sendJoinFeedback($player, $world, $instanceName)),
+            self::FADE_TICKS
+        );
     }
 
-    /** @param array<int|string, string|int> $params */
-    private function translate(string $key, array $params, CommandSender $sender) : string{
-        return $this->plugin->translate($key, $params, $sender);
+    /** Shows the template name as the title and the instance id as the subtitle, with the success sound */
+    private function sendJoinFeedback(Player $player, World $world, string $instanceName) : void{
+        if(!$player->isConnected() || $player->getWorld() !== $world){
+            return; // The player left or moved on during the fade
+        }
+
+        $separator = strrpos($instanceName, "#");
+        $templateName = $separator === false ? $instanceName : substr($instanceName, 0, $separator);
+        $instanceId = $separator === false ? "" : substr($instanceName, $separator + 1);
+        $player->sendTitle(
+            $templateName,
+            $this->getMessage("phaseworld.feedback.join.subtitle", [$instanceId], $player),
+            10,
+            30,
+            10
+        );
+        FeedbackSounds::success()->send($player);
     }
 
-    /** @param array<int|string, string|int> $params */
-    private function sendMessage(CommandSender $sender, string $key, array $params = []) : void{
-        $sender->sendMessage($this->translate($key, $params, $sender));
+    /**
+     * Sends the message, with the error sound to a player
+     *
+     * @param array<int|string, string|int> $params
+     */
+    private function sendFailure(CommandSender $sender, string $key, array $params = []) : void{
+        $this->sendMessage($sender, $key, $params);
+        if($sender instanceof Player){
+            FeedbackSounds::error()->send($sender);
+        }
     }
 }
