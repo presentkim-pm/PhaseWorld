@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1.0 (2026-12-01)
+
+### ✨ New features
+- `/phaseworld join [instance]` teleports to an instance (a form lists them without an argument).
+- `/phaseworld close [instance]` closes an instance, or the instance the player is in without an argument.
+- The client auto-completes the sub commands, the template names and the instance names again. The template and
+  instance names are updated while playing.
+- Messages, forms and the command description follow each player's language, with English and Korean included
+  ([libmultilingual](https://github.com/presentkim-pm/libmultilingual) 2.1, bundled into the phar).
+- API: `PhaseWorld::closeInstance()`, `PhaseWorld::getInstanceWorld()` and `PhaseWorld::getInstanceNames()`.
+  `PhaseWorld::loadTemplatesFromDirectory()` returns the number of newly loaded templates.
+
+### 🔄 Changes
+- `/phaseworld list` without an argument lists both the templates and the instances, and `/phaseworld list instance`
+  prints the list for players too (the teleport form moved to `/phaseworld join`).
+- A wrong sub command shows the usage in the sender's language instead of PocketMine-MP's generic usage message.
+
+### 🐛 Fixes
+- Instance folders were left in `worlds/.phase_instance/` until the next start when the plugin was disabled or the
+  server stopped, because their delete task was submitted while the async pool was shutting down. The instance worlds
+  are now unloaded before the templates are closed and their folders are deleted right away.
+
 ## 2.0.0 (2026-11-27)
 
 The Poggit plugin version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) 5.x is kept on the
