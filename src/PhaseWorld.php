@@ -32,6 +32,7 @@ use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
 use kim\present\phaseworld\world\PhaseProviderEntry;
+use kim\present\phaseworld\world\PhaseWorldProvider;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
@@ -79,6 +80,21 @@ final class PhaseWorld extends PluginBase{
     }
 
     protected function onDisable() : void{
+        // Instance worlds read their chunks from the templates, so they are unloaded before the templates are closed.
+        // The plugin is already disabled here, so removeInstance() deletes their folders right away.
+        $worldManager = $this->getServer()->getWorldManager();
+        foreach($worldManager->getWorlds() as $world){
+            if($world->getProvider() instanceof PhaseWorldProvider){
+                try{
+                    $worldManager->unloadWorld($world, true);
+                }catch(\InvalidArgumentException $e){
+                    $this->getLogger()->warning(
+                        "Could not unload instance '{$world->getFolderName()}': {$e->getMessage()}"
+                    );
+                }
+            }
+        }
+
         foreach($this->worldTemplates as $template){
             $template->close();
         }
@@ -154,7 +170,7 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Forgets the instance and deletes its directory in the background.
+     * Forgets the instance and deletes its directory, in the background while the plugin is enabled.
      *
      * @param string $instanceName The instance directory name (`template#id`); a world name with the
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
@@ -164,8 +180,15 @@ final class PhaseWorld extends PluginBase{
         unset($this->instances[self::PHASE_INSTANCE_DIR . $instanceName]);
 
         $worldDir = $this->getServer()->getDataPath() . "worlds/" . self::PHASE_INSTANCE_DIR . $instanceName;
-        if(is_dir($worldDir)){
+        if(!is_dir($worldDir)){
+            return;
+        }
+
+        if($this->isEnabled()){
             $this->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask($worldDir));
+        }else{
+            // While the server is shutting down the async pool may not run the task anymore
+            AsyncDirectoryDeleteTask::deleteDirectory($worldDir);
         }
     }
 
