@@ -34,10 +34,11 @@ final class AsyncDirectoryDeleteTask extends AsyncTask{
     public function __construct(private readonly string $dir){}
 
     public function onRun() : void{
-        $this->recursiveDelete($this->dir);
+        self::deleteDirectory($this->dir);
     }
 
-    private function recursiveDelete(string $dir) : void{
+    /** Deletes the directory with its contents on the current thread, symbolic links are removed but not followed */
+    public static function deleteDirectory(string $dir) : void{
         if(!is_dir($dir)){
             return;
         }
@@ -50,7 +51,7 @@ final class AsyncDirectoryDeleteTask extends AsyncTask{
         foreach(array_diff($files, ['.', '..']) as $file){
             $path = "$dir/$file";
             if(is_dir($path) && !is_link($path)){
-                $this->recursiveDelete($path);
+                self::deleteDirectory($path);
             }else{
                 unlink($path);
             }
