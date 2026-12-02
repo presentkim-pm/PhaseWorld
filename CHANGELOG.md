@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0 (2026-12-02)
+
+### ✨ New features
+- The arrival in an instance is shown as a toast in the top right corner of the screen with
+  [toast-utils](https://github.com/presentkim-pm/toast-utils) 1.0 (the template name, the instance id and an ender pearl icon),
+  instead of the title and the chat message. A server that does not require the toast pack shows it on the action bar,
+  and the first-use hint waits until it is gone.
+- `toast` in `config.yml` (default `true`): `false` shows the title and the chat message as before.
+
 ## 2.3.0 (2026-12-02)
 
 ### ✨ New features
