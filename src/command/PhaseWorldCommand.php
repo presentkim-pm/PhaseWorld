@@ -33,6 +33,7 @@ use kim\present\lib\command\enum\Enum;
 use kim\present\lib\command\enum\EnumFactory;
 use kim\present\lib\command\overload\NamedOverload;
 use kim\present\lib\command\overload\Overload;
+use kim\present\lib\command\parameter\additions\ConstParameter;
 use kim\present\lib\command\parameter\defaults\StringParameter;
 use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\libasynform\SimpleForm;
@@ -108,9 +109,10 @@ final class PhaseWorldCommand extends BaseCommand{
             ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
             ->setHandler($this->executeJoin(...))
         );
-        // /phaseworld close [instance]
+        // /phaseworld close [instance] [confirm]
         $this->addOverload((new NamedOverload($this, "close"))
             ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
+            ->addParameter((new ConstParameter(self::CONFIRM))->setOptional(true))
             ->setHandler($this->executeClose(...))
         );
         // /phaseworld reload
@@ -242,12 +244,50 @@ final class PhaseWorldCommand extends BaseCommand{
             return true;
         }
 
+        if(isset($args[self::CONFIRM])){
+            $this->closeInstance($sender, $instanceName);
+        }elseif($sender instanceof Player){
+            $this->openCloseForm($sender, $instanceName);
+        }else{
+            $this->sendMessage($sender, "phaseworld.command.close.console", [
+                $instanceName,
+                $overload->getBaseCommand()->getName()
+            ]);
+        }
+        return true;
+    }
+
+    /** Closing deletes the instance and moves the players in it away, so a player confirms it with a form */
+    private function openCloseForm(Player $player, string $instanceName) : void{
+        $world = $this->plugin->getInstanceWorld($instanceName);
+        $players = $world === null ? 0 : count($world->getPlayers());
+        $player->sendForm(BaseConfirmForm::create(
+            $this->getMessage("phaseworld.form.close.title", [], $player),
+            $this->getMessage("phaseworld.form.close.content", [$instanceName, $players], $player),
+            $this->getMessage("phaseworld.form.close.yes", [], $player),
+            $this->getMessage("phaseworld.form.close.no", [], $player),
+            onConfirm: function(Player $player) use ($instanceName) : void{
+                // The instance may have been closed while the form was open
+                if($this->plugin->getInstanceWorld($instanceName) === null){
+                    $this->sendFailure($player, "phaseworld.command.instance.notFound", [$instanceName]);
+                    return;
+                }
+                $this->closeInstance($player, $instanceName);
+            },
+            dangerous: true
+        ));
+        FeedbackSounds::warn()->send($player);
+    }
+
+    private function closeInstance(CommandSender $sender, string $instanceName) : void{
         if($this->plugin->closeInstance($instanceName)){
             $this->sendMessage($sender, "phaseworld.command.close.success", [$instanceName]);
+            if($sender instanceof Player){
+                FeedbackSounds::dispose()->send($sender);
+            }
         }else{
             $this->sendFailure($sender, "phaseworld.command.close.failed", [$instanceName]);
         }
-        return true;
     }
 
     /** @param array<int|string, mixed> $args */
