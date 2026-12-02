@@ -79,8 +79,11 @@ template names and the instance names, using [libcommand](https://github.com/pre
 its overloads into the command list, so it works along with other command completion plugins.
 
 When a player joins an instance, the camera fades out and stays dark until the chunk the player arrives in is sent
-(`PlayerPostChunkSendEvent`), then the fade is released and the template name and id are shown as a title with a success
-sound (at once without CameraAPI). If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
+(`PlayerPostChunkSendEvent`), then the fade is released and the success sound plays (at once without CameraAPI). The
+template name and id are shown as a toast in the top right corner of the screen
+([toast-utils](https://github.com/presentkim-pm/toast-utils) `1.0`; the action bar when the server does not require the
+toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message are used
+as before. If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
 Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
 instance, an action bar hint tells how to switch and close instances (shown once per player, with
 [play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). The sounds follow `/feedbacksound` of each
@@ -92,6 +95,8 @@ player.
 
 * `join-fade-max-wait` (default `3.0`): the longest time in seconds the camera fade of a join waits for the destination
   chunk. `0` releases the fade as soon as the fade-in is over.
+* `toast` (default `true`): show the arrival in an instance as a toast instead of the title and the chat message. A toast
+  needs the toast pack, which a server that requires its resource packs (`force_resources: true`) sends to everyone.
 
 ### Languages
 
