@@ -391,6 +391,7 @@ final class PhaseWorldCommand extends BaseCommand{
             10
         );
         FeedbackSounds::success()->send($player);
+        $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
     }
 
     /**

@@ -38,6 +38,8 @@ use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
 use kim\present\phaseworld\world\PhaseProviderEntry;
 use kim\present\phaseworld\world\PhaseWorldProvider;
 use kim\present\utils\playsound\FeedbackPreferences;
+use kim\present\utils\playsound\FirstUseHints;
+use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
@@ -245,6 +247,19 @@ final class PhaseWorld extends PluginBase{
             return null;
         }
         return $this->getServer()->getWorldManager()->getWorldByName($worldName);
+    }
+
+    /** Shows the action bar hint only the first time the player sees it, in every plugin */
+    public function showFirstUseHint(Player $player, string $id, string $messageKey) : void{
+        try{
+            if(!FirstUseHints::once($player, "phaseworld." . $id)){
+                return;
+            }
+        }catch(\RuntimeException $e){
+            $this->getLogger()->warning("Could not record the hint '$id': " . $e->getMessage());
+            return;
+        }
+        $player->sendActionBarMessage($this->translate($messageKey, [], $player));
     }
 
     public function getTemplate(string $name) : ?TemplateData{
