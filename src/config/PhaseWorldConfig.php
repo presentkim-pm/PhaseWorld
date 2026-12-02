@@ -36,18 +36,22 @@ final readonly class PhaseWorldConfig{
     private const MAX_JOIN_FADE_MAX_WAIT = 30.0;
 
     private function __construct(
-        public float $joinFadeMaxWait
+        public float $joinFadeMaxWait,
+        public bool $toast = true
     ){}
 
     public static function fromConfig(Config $config) : self{
-        return self::fromMaxWait($config->get("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT));
+        return self::fromMaxWait(
+            $config->get("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT),
+            $config->get("toast", true) === true
+        );
     }
 
     /** Clamps the configured wait to 0 ~ 30 seconds, a value that is not a number is the default */
-    public static function fromMaxWait(mixed $maxWait) : self{
+    public static function fromMaxWait(mixed $maxWait, bool $toast = true) : self{
         if(!is_int($maxWait) && !is_float($maxWait)){
             $maxWait = self::DEFAULT_JOIN_FADE_MAX_WAIT;
         }
-        return new self(max(0.0, min(self::MAX_JOIN_FADE_MAX_WAIT, (float) $maxWait)));
+        return new self(max(0.0, min(self::MAX_JOIN_FADE_MAX_WAIT, (float) $maxWait)), $toast);
     }
 }

@@ -39,6 +39,7 @@ use kim\present\phaseworld\world\PhaseProviderEntry;
 use kim\present\phaseworld\world\PhaseWorldProvider;
 use kim\present\utils\playsound\FeedbackPreferences;
 use kim\present\utils\playsound\FirstUseHints;
+use kim\present\utils\toast\ToastUtils;
 use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
@@ -62,6 +63,9 @@ final class PhaseWorld extends PluginBase{
     private ?PhaseWorldCommand $command = null;
     private ?JoinFadeTracker $joinFadeTracker = null;
 
+    /** Whether the arrival in an instance is shown as a toast (the `toast` key of the config) */
+    private bool $toast = false;
+
     protected function onLoad() : void{
         self::setInstance($this);
     }
@@ -69,6 +73,10 @@ final class PhaseWorld extends PluginBase{
     protected function onEnable() : void{
         $this->saveDefaultConfig();
         $config = PhaseWorldConfig::fromConfig($this->getConfig());
+        $this->toast = $config->toast;
+        if($this->toast){
+            ToastUtils::register($this);
+        }
 
         $this->getServer()->getWorldManager()->getProviderManager()
              ->addProvider(new PhaseProviderEntry($this), "phase");
@@ -247,6 +255,10 @@ final class PhaseWorld extends PluginBase{
             return null;
         }
         return $this->getServer()->getWorldManager()->getWorldByName($worldName);
+    }
+
+    public function isToastEnabled() : bool{
+        return $this->toast;
     }
 
     /** Shows the action bar hint only the first time the player sees it, in every plugin */

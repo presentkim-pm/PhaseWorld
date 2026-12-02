@@ -2,3 +2,7 @@
 # The fade is released as soon as the chunk the player arrives in is sent, or after this time.
 # 0 releases the fade after the fade-in only. [float: seconds, 0 ~ 30]
 join-fade-max-wait: 3.0
+
+# Show the arrival in an instance as a toast in the top right corner of the screen instead of the chat message and the title [bool]
+# A toast needs the toast resource pack that the server requires (force_resources: true), otherwise the action bar is used.
+toast: true

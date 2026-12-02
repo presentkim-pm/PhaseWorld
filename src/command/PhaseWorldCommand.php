@@ -41,11 +41,13 @@ use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\PhaseWorld;
 use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
+use kim\present\utils\toast\Toast;
 use pocketmine\command\CommandSender;
 use pocketmine\form\FormValidationException;
 use pocketmine\permission\Permission;
 use pocketmine\permission\PermissionManager;
 use pocketmine\player\Player;
+use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\World;
 use SOFe\AwaitGenerator\Await;
 
@@ -375,23 +377,48 @@ final class PhaseWorldCommand extends BaseCommand{
                 }
             }
         );
-        $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
+        if(!$this->plugin->isToastEnabled()){
+            $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
+        }
     }
 
-    /** Shows the template name as the title and the instance id as the subtitle, with the success sound */
+    /**
+     * Shows the template name and the instance id with the success sound: as a toast, or as a title when the toast is off
+     * in the config (then the chat message was sent when the move started)
+     */
     private function sendJoinFeedback(Player $player, string $instanceName) : void{
         $separator = strrpos($instanceName, "#");
         $templateName = $separator === false ? $instanceName : substr($instanceName, 0, $separator);
         $instanceId = $separator === false ? "" : substr($instanceName, $separator + 1);
-        $player->sendTitle(
-            $templateName,
-            $this->getMessage("phaseworld.feedback.join.subtitle", [$instanceId], $player),
-            10,
-            30,
-            10
-        );
+        if($this->plugin->isToastEnabled()){
+            Toast::send(
+                $player,
+                $templateName,
+                $this->getMessage("phaseworld.toast.join.body", [$instanceId], $player),
+                "textures/items/ender_pearl"
+            );
+            // The action bar fallback of the toast would hide the hint (and the hint the toast), so the hint waits
+            $hintDelay = Toast::isToastEnabled() ? 0 : 70;
+        }else{
+            $player->sendTitle(
+                $templateName,
+                $this->getMessage("phaseworld.feedback.join.subtitle", [$instanceId], $player),
+                10,
+                30,
+                10
+            );
+            $hintDelay = 0;
+        }
         FeedbackSounds::success()->send($player);
-        $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
+        if($hintDelay === 0){
+            $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
+            return;
+        }
+        $this->plugin->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use ($player) : void{
+            if($player->isOnline()){
+                $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
+            }
+        }), $hintDelay);
     }
 
     /**

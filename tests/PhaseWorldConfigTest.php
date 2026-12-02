@@ -25,4 +25,9 @@ final class PhaseWorldConfigTest extends TestCase{
             PhaseWorldConfig::fromMaxWait("soon")->joinFadeMaxWait
         );
     }
+
+    public function testToastIsOnByDefault() : void{
+        self::assertTrue(PhaseWorldConfig::fromMaxWait(null)->toast);
+        self::assertFalse(PhaseWorldConfig::fromMaxWait(null, false)->toast);
+    }
 }
