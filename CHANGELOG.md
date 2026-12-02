@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.0 (2026-12-02)
+
+### ✨ New features
+- The camera fade of a join is released when the chunk the player arrives in is sent (`PlayerPostChunkSendEvent`), instead
+  of after a fixed 14 ticks. The fade-in is always waited for, and `join-fade-max-wait` (new `config.yml`, default `3.0`
+  seconds) is the longest wait if the chunk is never sent. The title and the success sound come when the fade is released.
+- `/phaseworld close` asks a player to confirm with a dangerous confirm form
+  ([closure-form-utils](https://github.com/presentkim-pm/closure-form-utils) 2.1: a warning sound when it opens, a dispose
+  sound when the instance is closed). The console gets the command to confirm, and `close <instance> confirm` closes without
+  the form.
+- `/phaseworld help` lists the sub commands with their usage and description, the template, instance and type parameters
+  have display names, and the Korean messages for the syntax error and the help are included
+  ([libcommand](https://github.com/presentkim-pm/libcommand) 3.2).
+- `/feedbacksound [on|off|volume <0~1>]` lets each player turn the feedback sounds off or lower them
+  ([play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) 4.2).
+- The first time a player joins an instance, an action bar hint tells how to switch and close instances (shown once per
+  player, in every plugin that uses play-sound-utils).
+
+### 🔄 Changes
+- Requires libcommand `^3.2`, play-sound-utils `^4.2` and closure-form-utils `^2.1`.
+
 ## 2.2.0 (2026-12-01)
 
 ### ✨ New features
