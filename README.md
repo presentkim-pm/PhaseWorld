@@ -47,8 +47,8 @@
 
 ## Downloads
 
-Download `PhaseWorld.phar` from [Github Releases][releases-url]. The libraries it uses (`presentkim/libasynform`,
-`presentkim/libcommand`, `presentkim/libmultilingual`, `presentkim/play-sound-utils`, `sof3/await-generator`) are bundled into the phar.
+Download `PhaseWorld.phar` from [Github Releases][releases-url]. The libraries it uses (`presentkim/closure-form-utils`,
+`presentkim/libasynform`, `presentkim/libcommand`, `presentkim/libmultilingual`, `presentkim/play-sound-utils`, `sof3/await-generator`) are bundled into the phar.
 
 For development, `composer install` then `composer test` runs the PHPUnit tests.
 
@@ -66,17 +66,32 @@ For development, `composer install` then `composer test` runs the PHPUnit tests.
 * `/phaseworld create [template]`: Create a new instance from a template and teleport to it. Without a template, a
   player gets a form to pick one.
 * `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists them.
-* `/phaseworld close [instance]`: Close an instance: the players in it are moved to the default world and its folder
-  is deleted. Without an instance, a player closes the instance they are in.
+* `/phaseworld close [instance] [confirm]`: Close an instance: the players in it are moved to the default world and its
+  folder is deleted. Without an instance, a player closes the instance they are in. A player confirms it in a form
+  (a warning sound when it opens, a dispose sound when the instance is closed); the console, or anyone who adds
+  `confirm`, closes it at once after the console is told the command to confirm.
+* `/phaseworld help`: List the sub commands you can use, with their usage and description.
 * `/phaseworld reload`: Load the template worlds that were added to `plugin_data/PhaseWorld/templates/` after the
   server started (already loaded templates are kept).
 
 The command needs the `phaseworld.command` permission (default: op). The client auto-completes the sub commands, the
-template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.1`: it merges
+template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
 its overloads into the command list, so it works along with other command completion plugins.
 
-When a player joins an instance, its template name and id are shown as a title with a success sound after the camera
-fade (at once without CameraAPI). Creating an instance plays a confirm sound, and a failed command plays an error sound.
+When a player joins an instance, the camera fades out and stays dark until the chunk the player arrives in is sent
+(`PlayerPostChunkSendEvent`), then the fade is released and the template name and id are shown as a title with a success
+sound (at once without CameraAPI). If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
+Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
+instance, an action bar hint tells how to switch and close instances (shown once per player, with
+[play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). The sounds follow `/feedbacksound` of each
+player.
+
+### Configuration
+
+`plugin_data/PhaseWorld/config.yml`:
+
+* `join-fade-max-wait` (default `3.0`): the longest time in seconds the camera fade of a join waits for the destination
+  chunk. `0` releases the fade as soon as the fade-in is over.
 
 ### Languages
 
