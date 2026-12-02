@@ -37,6 +37,7 @@ use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
 use kim\present\phaseworld\world\PhaseProviderEntry;
 use kim\present\phaseworld\world\PhaseWorldProvider;
+use kim\present\utils\playsound\FeedbackPreferences;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
@@ -93,6 +94,7 @@ final class PhaseWorld extends PluginBase{
         $this->getServer()->getPluginManager()->registerEvents($this->joinFadeTracker, $this);
         $this->command = new PhaseWorldCommand($this, $this->joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
+        FeedbackPreferences::registerCommand($this);
     }
 
     protected function onDisable() : void{
