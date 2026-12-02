@@ -96,22 +96,22 @@ final class PhaseWorldCommand extends BaseCommand{
 
         // /phaseworld list [template|instance]
         $this->addOverload((new NamedOverload($this, "list"))
-            ->addParameter((new StringParameter("type", true))->setEnum($listTypeEnum))
+            ->addParameter((new StringParameter("type", true))->setEnum($listTypeEnum)->setDisplayName(self::LIST_TYPE_DISPLAY_NAME))
             ->setHandler($this->executeList(...))
         );
         // /phaseworld create [template]
         $this->addOverload((new NamedOverload($this, "create"))
-            ->addParameter((new StringParameter("template", true))->setEnum($this->templateEnum))
+            ->addParameter((new StringParameter("template", true))->setEnum($this->templateEnum)->setDisplayName(self::TEMPLATE_DISPLAY_NAME))
             ->setHandler($this->executeCreate(...))
         );
         // /phaseworld join [instance]
         $this->addOverload((new NamedOverload($this, "join"))
-            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
+            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum)->setDisplayName(self::INSTANCE_DISPLAY_NAME))
             ->setHandler($this->executeJoin(...))
         );
         // /phaseworld close [instance] [confirm]
         $this->addOverload((new NamedOverload($this, "close"))
-            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum))
+            ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum)->setDisplayName(self::INSTANCE_DISPLAY_NAME))
             ->addParameter((new ConstParameter(self::CONFIRM))->setOptional(true))
             ->setHandler($this->executeClose(...))
         );
@@ -119,6 +119,7 @@ final class PhaseWorldCommand extends BaseCommand{
         $this->addOverload((new NamedOverload($this, "reload"))
             ->setHandler($this->executeReload(...))
         );
+        $this->enableHelp();
     }
 
     /**
