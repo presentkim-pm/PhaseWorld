@@ -27,7 +27,6 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld\command;
 
-use kim\present\cameraapi\Camera;
 use kim\present\lib\command\BaseCommand;
 use kim\present\lib\command\config\CommandConfigData;
 use kim\present\lib\command\enum\Enum;
@@ -37,14 +36,15 @@ use kim\present\lib\command\overload\Overload;
 use kim\present\lib\command\parameter\defaults\StringParameter;
 use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\libasynform\SimpleForm;
+use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\PhaseWorld;
+use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\form\FormValidationException;
 use pocketmine\permission\Permission;
 use pocketmine\permission\PermissionManager;
 use pocketmine\player\Player;
-use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\World;
 use SOFe\AwaitGenerator\Await;
 
@@ -55,14 +55,19 @@ final class PhaseWorldCommand extends BaseCommand{
     public const INSTANCE_ENUM = "phaseworld.instance";
     public const LIST_TYPE_ENUM = "phaseworld.listType";
 
-    /** Length of the camera fade of a join in ticks (in 0.3s + stay 0.1s + out 0.3s) */
-    private const FADE_TICKS = 14;
+    private const CONFIRM = "confirm";
+
+    /** Translation keys of the names that the usage shows instead of the parameter names */
+    private const TEMPLATE_DISPLAY_NAME = "phaseworld.parameter.template";
+    private const INSTANCE_DISPLAY_NAME = "phaseworld.parameter.instance";
+    private const LIST_TYPE_DISPLAY_NAME = "phaseworld.parameter.type";
 
     private readonly Enum $templateEnum;
     private readonly Enum $instanceEnum;
 
     public function __construct(
-        private readonly PhaseWorld $plugin
+        private readonly PhaseWorld $plugin,
+        private readonly JoinFadeTracker $joinFadeTracker
     ){
         parent::__construct(
             "phaseworld",
@@ -315,41 +320,25 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     /**
-     * Teleports the player to the given world's safe spawn with a short camera fade effect, and shows the instance
-     * name with a sound when the fade is over (at once without CameraAPI).
+     * Teleports the player to the given world's safe spawn behind a camera fade, and shows the instance name with a
+     * sound when the fade is released: when the chunk the player arrives in is sent (at once without CameraAPI).
      */
     private function teleportToInstance(Player $player, World $world) : void{
-        $fade = class_exists(Camera::class);
-        // Apply a quick fade transition using CameraAPI
-        if($fade){
-            Camera::of($player)
-                  ->fade()
-                  ->in(0.3)
-                  ->stay(0.1)
-                  ->out(0.3)
-                  ->send();
-        }
-
-        $player->teleport($world->getSafeSpawn());
         $instanceName = basename($world->getFolderName());
-        $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
-
-        if(!$fade){
-            $this->sendJoinFeedback($player, $world, $instanceName);
-            return;
-        }
-        $this->plugin->getScheduler()->scheduleDelayedTask(
-            new ClosureTask(fn() => $this->sendJoinFeedback($player, $world, $instanceName)),
-            self::FADE_TICKS
+        $this->joinFadeTracker->teleport(
+            $player,
+            $world,
+            function(Player $player, bool $arrived) use ($instanceName) : void{
+                if($arrived){
+                    $this->sendJoinFeedback($player, $instanceName);
+                }
+            }
         );
+        $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
     }
 
     /** Shows the template name as the title and the instance id as the subtitle, with the success sound */
-    private function sendJoinFeedback(Player $player, World $world, string $instanceName) : void{
-        if(!$player->isConnected() || $player->getWorld() !== $world){
-            return; // The player left or moved on during the fade
-        }
-
+    private function sendJoinFeedback(Player $player, string $instanceName) : void{
         $separator = strrpos($instanceName, "#");
         $templateName = $separator === false ? $instanceName : substr($instanceName, 0, $separator);
         $instanceId = $separator === false ? "" : substr($instanceName, $separator + 1);

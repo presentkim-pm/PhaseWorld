@@ -1,0 +1,158 @@
+<?php
+
+/**
+ *  ____                           _   _  ___
+ * |  _ \ _ __ ___  ___  ___ _ __ | |_| |/ (_)_ __ ___
+ * | |_) | '__/ _ \/ __|/ _ \ '_ \| __| ' /| | '_ ` _ \
+ * |  __/| | |  __/\__ \  __/ | | | |_| . \| | | | | | |
+ * |_|   |_|  \___||___/\___|_| |_|\__|_|\_\_|_| |_| |_|
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * @author       PresentKim (debe3721@gmail.com)
+ * @link         https://github.com/PresentKim
+ * @license      https://www.gnu.org/licenses/lgpl-3.0 LGPL-3.0 License
+ *
+ *   (\ /)
+ *  ( . .) ♥
+ *  c(")(")
+ *
+ * @noinspection PhpUnused
+ */
+
+declare(strict_types=1);
+
+namespace kim\present\phaseworld\camera;
+
+use kim\present\cameraapi\Camera;
+use kim\present\phaseworld\PhaseWorld;
+use pocketmine\event\Listener;
+use pocketmine\event\player\PlayerPostChunkSendEvent;
+use pocketmine\event\player\PlayerQuitEvent;
+use pocketmine\player\Player;
+use pocketmine\scheduler\ClosureTask;
+use pocketmine\world\World;
+
+/**
+ * Teleports a player to a world behind a camera fade, and releases the fade when the chunk the player arrives in is sent
+ * (or when the longest wait is over), instead of after a fixed time.
+ *
+ * Without CameraAPI the player is teleported at once.
+ */
+final class JoinFadeTracker implements Listener{
+
+    /** The fade-in must be over before the fade is released, or the player sees the destination before it is dark */
+    private const FADE_IN_SECONDS = 0.3;
+    private const FADE_OUT_SECONDS = 0.3;
+
+    /** @var array<int, PendingJoin> player id => the join that waits for its chunk */
+    private array $pending = [];
+
+    public function __construct(
+        private readonly PhaseWorld $plugin,
+        private readonly float $maxWaitSeconds
+    ){}
+
+    /**
+     * Teleports the player to the safe spawn of the world and calls $onArrived when the fade is released.
+     *
+     * @param \Closure(Player, bool) : void $onArrived Receives whether the player is still in the world
+     */
+    public function teleport(Player $player, World $world, \Closure $onArrived) : void{
+        $spawn = $world->getSafeSpawn();
+        if(!class_exists(Camera::class)){
+            $player->teleport($spawn);
+            $onArrived($player, true);
+            return;
+        }
+
+        $this->cancel($player);
+        // The fade stays dark for the longest wait at most, the release below replaces it
+        Camera::of($player)
+              ->fade()
+              ->in(self::FADE_IN_SECONDS)
+              ->stay($this->maxWaitSeconds)
+              ->out(self::FADE_OUT_SECONDS)
+              ->send();
+        $player->teleport($spawn);
+
+        $join = new PendingJoin(
+            $world,
+            $spawn->getFloorX() >> 4,
+            $spawn->getFloorZ() >> 4,
+            $this->plugin->getServer()->getTick(),
+            $onArrived
+        );
+        $this->pending[$player->getId()] = $join;
+
+        // The longest wait
+        $this->schedule(max(self::secondsToTicks(self::FADE_IN_SECONDS), self::secondsToTicks($this->maxWaitSeconds)),
+            fn() => $this->release($player, $join)
+        );
+        if($player->hasReceivedChunk($join->chunkX, $join->chunkZ)){
+            $this->onChunkReady($player, $join); // e.g. the player was in the world already
+        }
+    }
+
+    public function onPostChunkSend(PlayerPostChunkSendEvent $event) : void{
+        $player = $event->getPlayer();
+        $join = $this->pending[$player->getId()] ?? null;
+        if($join !== null && $join->chunkX === $event->getChunkX() && $join->chunkZ === $event->getChunkZ()){
+            $this->onChunkReady($player, $join);
+        }
+    }
+
+    public function onPlayerQuit(PlayerQuitEvent $event) : void{
+        unset($this->pending[$event->getPlayer()->getId()]);
+    }
+
+    /** Forgets the pending join of the player, e.g. a new join replaces it */
+    private function cancel(Player $player) : void{
+        unset($this->pending[$player->getId()]);
+    }
+
+    private function onChunkReady(Player $player, PendingJoin $join) : void{
+        if($join->releaseScheduled){
+            return;
+        }
+        $join->releaseScheduled = true;
+        $elapsed = $this->plugin->getServer()->getTick() - $join->startTick;
+        $wait = max(0, self::secondsToTicks(self::FADE_IN_SECONDS) - $elapsed);
+        if($wait === 0){
+            $this->release($player, $join);
+            return;
+        }
+        $this->schedule($wait, fn() => $this->release($player, $join));
+    }
+
+    private function release(Player $player, PendingJoin $join) : void{
+        if(($this->pending[$player->getId()] ?? null) !== $join){
+            return; // released already, or replaced by a newer join
+        }
+        unset($this->pending[$player->getId()]);
+        if(!$player->isConnected()){
+            return;
+        }
+
+        // The screen is dark already: only the fade-out is left
+        Camera::of($player)
+              ->fade()
+              ->in(0.0)
+              ->stay(0.0)
+              ->out(self::FADE_OUT_SECONDS)
+              ->send();
+        ($join->onArrived)($player, $player->getWorld() === $join->world);
+    }
+
+    /** @param \Closure() : void $task */
+    private function schedule(int $delayTicks, \Closure $task) : void{
+        $this->plugin->getScheduler()->scheduleDelayedTask(new ClosureTask($task), max(1, $delayTicks));
+    }
+
+    private static function secondsToTicks(float $seconds) : int{
+        return (int) ceil($seconds * 20);
+    }
+}

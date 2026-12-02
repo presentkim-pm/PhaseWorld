@@ -29,7 +29,9 @@ namespace kim\present\phaseworld;
 
 use kim\present\lib\command\completion\CompletionRegistry;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
+use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\command\PhaseWorldCommand;
+use kim\present\phaseworld\config\PhaseWorldConfig;
 use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
@@ -55,12 +57,16 @@ final class PhaseWorld extends PluginBase{
     private array $instances = [];
 
     private ?PhaseWorldCommand $command = null;
+    private ?JoinFadeTracker $joinFadeTracker = null;
 
     protected function onLoad() : void{
         self::setInstance($this);
     }
 
     protected function onEnable() : void{
+        $this->saveDefaultConfig();
+        $config = PhaseWorldConfig::fromConfig($this->getConfig());
+
         $this->getServer()->getWorldManager()->getProviderManager()
              ->addProvider(new PhaseProviderEntry($this), "phase");
         $this->getLogger()->debug("Registered 'phase' world provider.");
@@ -83,7 +89,9 @@ final class PhaseWorld extends PluginBase{
         ), 1);
 
         CompletionRegistry::getInstance()->activate($this);
-        $this->command = new PhaseWorldCommand($this);
+        $this->joinFadeTracker = new JoinFadeTracker($this, $config->joinFadeMaxWait);
+        $this->getServer()->getPluginManager()->registerEvents($this->joinFadeTracker, $this);
+        $this->command = new PhaseWorldCommand($this, $this->joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
     }
 
