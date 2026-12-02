@@ -5,10 +5,11 @@
   "license": "LGPL-3.0-or-later",
   "require": {
     "php": "^8.4",
+    "presentkim/closure-form-utils": "^2.1",
     "presentkim/libasynform": "^2.0",
-    "presentkim/libcommand": "^3.1",
+    "presentkim/libcommand": "^3.2",
     "presentkim/libmultilingual": "^2.1",
-    "presentkim/play-sound-utils": "^4.1",
+    "presentkim/play-sound-utils": "^4.2",
     "sof3/await-generator": "^3.6.1"
   },
   "require-dev": {

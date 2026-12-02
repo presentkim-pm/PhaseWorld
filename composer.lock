@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cfdb06254a4144fedcb04353fe40d077",
+    "content-hash": "4053c18a1fe989755481b388b502b505",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -145,16 +145,16 @@
         },
         {
             "name": "axolotl-pm/bedrock-protocol",
-            "version": "64.0.1+bedrock-1.26.60",
+            "version": "64.0.2+bedrock-1.26.60",
             "source": {
                 "type": "git",
                 "url": "https://github.com/axolotl-pm/BedrockProtocol.git",
-                "reference": "cfbe298338c41fe3b15a46b41be1e2a62aebf825"
+                "reference": "316192185881019847caad9961d9f9cd4dfeb788"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/axolotl-pm/BedrockProtocol/zipball/cfbe298338c41fe3b15a46b41be1e2a62aebf825",
-                "reference": "cfbe298338c41fe3b15a46b41be1e2a62aebf825",
+                "url": "https://api.github.com/repos/axolotl-pm/BedrockProtocol/zipball/316192185881019847caad9961d9f9cd4dfeb788",
+                "reference": "316192185881019847caad9961d9f9cd4dfeb788",
                 "shasum": ""
             },
             "require": {
@@ -186,9 +186,9 @@
             "description": "An implementation of the Minecraft: Bedrock Edition protocol in PHP",
             "support": {
                 "issues": "https://github.com/axolotl-pm/BedrockProtocol/issues",
-                "source": "https://github.com/axolotl-pm/BedrockProtocol/tree/64.0.1+bedrock-1.26.60"
+                "source": "https://github.com/axolotl-pm/BedrockProtocol/tree/64.0.2+bedrock-1.26.60"
             },
-            "time": "2026-11-14T01:53:43+00:00"
+            "time": "2026-12-01T07:32:47+00:00"
         },
         {
             "name": "axolotl-pm/nethernet",
@@ -241,16 +241,16 @@
         },
         {
             "name": "axolotl-pm/pocketmine-mp",
-            "version": "5.51.2",
+            "version": "5.51.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/axolotl-pm/PocketMine-MP.git",
-                "reference": "208bd1202ccbda139b67b2ca9088d8eb08549b66"
+                "reference": "155f7209e725cf70dc0dd684479d791a7310990e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/axolotl-pm/PocketMine-MP/zipball/208bd1202ccbda139b67b2ca9088d8eb08549b66",
-                "reference": "208bd1202ccbda139b67b2ca9088d8eb08549b66",
+                "url": "https://api.github.com/repos/axolotl-pm/PocketMine-MP/zipball/155f7209e725cf70dc0dd684479d791a7310990e",
+                "reference": "155f7209e725cf70dc0dd684479d791a7310990e",
                 "shasum": ""
             },
             "require": {
@@ -258,7 +258,7 @@
                 "axolotl-pm/bedrock-block-upgrade-schema": "~5.5.0+bedrock-1.26.60",
                 "axolotl-pm/bedrock-data": "~6.10.0+bedrock-1.26.60",
                 "axolotl-pm/bedrock-item-upgrade-schema": "~1.20.0+bedrock-1.26.60",
-                "axolotl-pm/bedrock-protocol": "~64.0.0+bedrock-1.26.60",
+                "axolotl-pm/bedrock-protocol": "~64.0.2+bedrock-1.26.60",
                 "axolotl-pm/nethernet": "^0.3.2",
                 "axolotl-pm/xoroshiro128pp": "^0.1.0",
                 "composer-runtime-api": "^2.0",
@@ -299,7 +299,7 @@
                 "pocketmine/raklib": "~1.2.0",
                 "pocketmine/raklib-ipc": "~1.0.0",
                 "pocketmine/snooze": "^0.5.0",
-                "ramsey/uuid": "~4.9.0",
+                "ramsey/uuid": "~4.10.0",
                 "symfony/filesystem": "~6.4.0"
             },
             "replace": {
@@ -308,7 +308,7 @@
                 "symfony/polyfill-mbstring": "*"
             },
             "require-dev": {
-                "phpstan/phpstan": "2.1.46",
+                "phpstan/phpstan": "2.3.7",
                 "phpstan/phpstan-phpunit": "^2.0.0",
                 "phpstan/phpstan-strict-rules": "^2.0.0",
                 "phpunit/phpunit": "^10.5.24"
@@ -333,9 +333,9 @@
             "homepage": "https://pmmp.io",
             "support": {
                 "issues": "https://github.com/axolotl-pm/PocketMine-MP/issues",
-                "source": "https://github.com/axolotl-pm/PocketMine-MP/tree/5.51.2"
+                "source": "https://github.com/axolotl-pm/PocketMine-MP/tree/5.51.3"
             },
-            "time": "2026-11-14T03:56:46+00:00"
+            "time": "2026-12-02T01:03:27+00:00"
         },
         {
             "name": "axolotl-pm/xoroshiro128pp",
@@ -921,6 +921,45 @@
             "time": "2023-05-22T23:43:01+00:00"
         },
         {
+            "name": "presentkim/closure-form-utils",
+            "version": "2.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/presentkim-pm/closure-form-utils.git",
+                "reference": "5660a6989b9779a3ed37239738e4f1c309903fb5"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/presentkim-pm/closure-form-utils/zipball/5660a6989b9779a3ed37239738e4f1c309903fb5",
+                "reference": "5660a6989b9779a3ed37239738e4f1c309903fb5",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.4",
+                "pocketmine/pocketmine-mp": "^5.0"
+            },
+            "require-dev": {
+                "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpunit/phpunit": "^12.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "kim\\present\\utils\\closureform\\": "src/kim/present/utils/closureform/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Closure based form classes for axolotl-pm/PocketMine-MP",
+            "support": {
+                "issues": "https://github.com/presentkim-pm/closure-form-utils/issues",
+                "source": "https://github.com/presentkim-pm/closure-form-utils/tree/2.1.0"
+            },
+            "time": "2026-12-02T02:44:00+00:00"
+        },
+        {
             "name": "presentkim/kor-string-formatter",
             "version": "2.1.0",
             "source": {
@@ -960,16 +999,16 @@
         },
         {
             "name": "presentkim/libasynform",
-            "version": "2.0.0",
+            "version": "2.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/presentkim-pm/libasynform.git",
-                "reference": "0bbab38105ac89e8bfa79a045972f0d9157d9e65"
+                "reference": "473cc216afdd19b39adff89f873a79f96b422854"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/libasynform/zipball/0bbab38105ac89e8bfa79a045972f0d9157d9e65",
-                "reference": "0bbab38105ac89e8bfa79a045972f0d9157d9e65",
+                "url": "https://api.github.com/repos/presentkim-pm/libasynform/zipball/473cc216afdd19b39adff89f873a79f96b422854",
+                "reference": "473cc216afdd19b39adff89f873a79f96b422854",
                 "shasum": ""
             },
             "require": {
@@ -994,22 +1033,22 @@
             "description": "Provides form classes for await-generator for axolotl-pm/PocketMine-MP",
             "support": {
                 "issues": "https://github.com/presentkim-pm/libasynform/issues",
-                "source": "https://github.com/presentkim-pm/libasynform/tree/2.0.0"
+                "source": "https://github.com/presentkim-pm/libasynform/tree/2.0.1"
             },
-            "time": "2026-11-27T03:45:28+00:00"
+            "time": "2026-12-01T15:14:19+00:00"
         },
         {
             "name": "presentkim/libcommand",
-            "version": "3.1.0",
+            "version": "3.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/presentkim-pm/libcommand.git",
-                "reference": "7546a760d480bc764bd5aa367a17b2c0c9eb0ef8"
+                "reference": "49b841c64d61eb0601624ae25c7ad9fe80c4f2fa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/libcommand/zipball/7546a760d480bc764bd5aa367a17b2c0c9eb0ef8",
-                "reference": "7546a760d480bc764bd5aa367a17b2c0c9eb0ef8",
+                "url": "https://api.github.com/repos/presentkim-pm/libcommand/zipball/49b841c64d61eb0601624ae25c7ad9fe80c4f2fa",
+                "reference": "49b841c64d61eb0601624ae25c7ad9fe80c4f2fa",
                 "shasum": ""
             },
             "require": {
@@ -1018,6 +1057,9 @@
             },
             "require-dev": {
                 "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpstan/phpstan": "^2.3",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpstan/phpstan-strict-rules": "^2.0",
                 "phpunit/phpunit": "^12.0"
             },
             "type": "library",
@@ -1033,9 +1075,9 @@
             "description": "Command library for PocketMine-MP: typed parameters, overloads, subcommands and client-side autocompletion",
             "support": {
                 "issues": "https://github.com/presentkim-pm/libcommand/issues",
-                "source": "https://github.com/presentkim-pm/libcommand/tree/3.1.0"
+                "source": "https://github.com/presentkim-pm/libcommand/tree/3.2.0"
             },
-            "time": "2026-12-01T21:01:28+00:00"
+            "time": "2026-12-02T02:53:32+00:00"
         },
         {
             "name": "presentkim/libmultilingual",
@@ -1080,16 +1122,16 @@
         },
         {
             "name": "presentkim/play-sound-utils",
-            "version": "4.1.0",
+            "version": "4.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/presentkim-pm/play-sound-utils.git",
-                "reference": "66d7406e770d093d6ba6bbf45c74b7d0656cfd5c"
+                "reference": "7dceceddc4c22a562666590a484e0abebede6ea0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/play-sound-utils/zipball/66d7406e770d093d6ba6bbf45c74b7d0656cfd5c",
-                "reference": "66d7406e770d093d6ba6bbf45c74b7d0656cfd5c",
+                "url": "https://api.github.com/repos/presentkim-pm/play-sound-utils/zipball/7dceceddc4c22a562666590a484e0abebede6ea0",
+                "reference": "7dceceddc4c22a562666590a484e0abebede6ea0",
                 "shasum": ""
             },
             "require": {
@@ -1098,6 +1140,9 @@
             },
             "require-dev": {
                 "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpstan/phpstan": "^2.3",
+                "phpstan/phpstan-phpunit": "^2.1",
+                "phpstan/phpstan-strict-rules": "^2.1",
                 "phpunit/phpunit": "^12.0"
             },
             "bin": [
@@ -1116,9 +1161,9 @@
             "description": "Play any vanilla or custom sound to players in one line for axolotl-pm/PocketMine-MP",
             "support": {
                 "issues": "https://github.com/presentkim-pm/play-sound-utils/issues",
-                "source": "https://github.com/presentkim-pm/play-sound-utils/tree/4.1.0"
+                "source": "https://github.com/presentkim-pm/play-sound-utils/tree/4.2.0"
             },
-            "time": "2026-12-01T20:55:01+00:00"
+            "time": "2026-12-02T02:56:50+00:00"
         },
         {
             "name": "ramsey/collection",
@@ -1198,16 +1243,16 @@
         },
         {
             "name": "ramsey/uuid",
-            "version": "4.9.4",
+            "version": "4.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/ramsey/uuid.git",
-                "reference": "75d73f48d02797c2c285a7e9f348fadc0102ffe2"
+                "reference": "f9aa3efc8015fcbc013d84d699583b268ccb593a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ramsey/uuid/zipball/75d73f48d02797c2c285a7e9f348fadc0102ffe2",
-                "reference": "75d73f48d02797c2c285a7e9f348fadc0102ffe2",
+                "url": "https://api.github.com/repos/ramsey/uuid/zipball/f9aa3efc8015fcbc013d84d699583b268ccb593a",
+                "reference": "f9aa3efc8015fcbc013d84d699583b268ccb593a",
                 "shasum": ""
             },
             "require": {
@@ -1219,23 +1264,22 @@
                 "rhumsaa/uuid": "self.version"
             },
             "require-dev": {
-                "captainhook/captainhook": "^5.25",
-                "captainhook/plugin-composer": "^5.3",
-                "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
-                "ergebnis/composer-normalize": "^2.47",
-                "mockery/mockery": "^1.6",
-                "paragonie/random-lib": "^2",
-                "php-mock/php-mock": "^2.6",
-                "php-mock/php-mock-mockery": "^1.5",
+                "captainhook/captainhook": "^5.29.3",
+                "captainhook/plugin-composer": "^5.3.3",
+                "dealerdirect/phpcodesniffer-composer-installer": "^1.2.1",
+                "mockery/mockery": "^1.6.15",
+                "paragonie/random-lib": "^2.0.3",
+                "php-mock/php-mock": "^2.7.0",
+                "php-mock/php-mock-mockery": "^1.5.0",
                 "php-parallel-lint/php-parallel-lint": "^1.4.0",
                 "phpbench/phpbench": "^1.2.14",
-                "phpstan/extension-installer": "^1.4",
-                "phpstan/phpstan": "^2.1",
-                "phpstan/phpstan-mockery": "^2.0",
-                "phpstan/phpstan-phpunit": "^2.0",
-                "phpunit/phpunit": "^9.6",
-                "slevomat/coding-standard": "^8.18",
-                "squizlabs/php_codesniffer": "^3.13"
+                "phpstan/extension-installer": "^1.4.3",
+                "phpstan/phpstan": "^2.3.5",
+                "phpstan/phpstan-mockery": "^2.0.0",
+                "phpstan/phpstan-phpunit": "^2.1.2",
+                "phpunit/phpunit": "^9.6.39",
+                "slevomat/coding-standard": "^8.31.3",
+                "squizlabs/php_codesniffer": "^4.0.4"
             },
             "suggest": {
                 "ext-bcmath": "Enables faster math with arbitrary-precision integers using BCMath.",
@@ -1270,9 +1314,9 @@
             ],
             "support": {
                 "issues": "https://github.com/ramsey/uuid/issues",
-                "source": "https://github.com/ramsey/uuid/tree/4.9.4"
+                "source": "https://github.com/ramsey/uuid/tree/4.10.0"
             },
-            "time": "2026-09-16T11:39:30+00:00"
+            "time": "2026-11-14T23:23:20+00:00"
         },
         {
             "name": "sof3/await-generator",
@@ -1461,16 +1505,16 @@
         },
         {
             "name": "nikic/php-parser",
-            "version": "v5.9.0",
+            "version": "v5.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def"
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/9e33da9553fe7786f0962b35f4e4ecf01be89def",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/95d3450d7b8421795182fb4e310aa3c949423fa7",
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7",
                 "shasum": ""
             },
             "require": {
@@ -1512,9 +1556,9 @@
             ],
             "support": {
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
-                "source": "https://github.com/nikic/PHP-Parser/tree/v5.9.0"
+                "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-09-13T18:51:52+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
         },
         {
             "name": "phar-io/manifest",
@@ -2083,20 +2127,21 @@
         },
         {
             "name": "presentkim/cameraapi",
-            "version": "2.0.0",
+            "version": "2.0.1",
             "source": {
                 "type": "git",
-                "url": "https://github.com/presentkim-pm/CameraAPI.git",
-                "reference": "07b4459ae1dc7d8506178a89466b53e5eca023b4"
+                "url": "git@github.com:presentkim-pm/CameraAPI.git",
+                "reference": "f46f4e1189e58fa6b50278d47774ca1cc1eb73a6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/CameraAPI/zipball/07b4459ae1dc7d8506178a89466b53e5eca023b4",
-                "reference": "07b4459ae1dc7d8506178a89466b53e5eca023b4",
+                "url": "https://api.github.com/repos/presentkim-pm/CameraAPI/zipball/f46f4e1189e58fa6b50278d47774ca1cc1eb73a6",
+                "reference": "f46f4e1189e58fa6b50278d47774ca1cc1eb73a6",
                 "shasum": ""
             },
             "require": {
-                "php": "^8.4"
+                "php": "^8.4",
+                "presentkim/resourcepack-register": "^2.2"
             },
             "require-dev": {
                 "axolotl-pm/pocketmine-mp": "^5.51",
@@ -2122,17 +2167,50 @@
                 "LGPL-3.0-or-later"
             ],
             "description": "A simple camera API plugin for axolotl-pm/PocketMine-MP",
-            "support": {
-                "source": "https://github.com/presentkim-pm/CameraAPI/tree/2.0.0",
-                "issues": "https://github.com/presentkim-pm/CameraAPI/issues"
+            "time": "2026-12-01T21:11:17+00:00"
+        },
+        {
+            "name": "presentkim/resourcepack-register",
+            "version": "2.2.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/presentkim-pm/resourcepack-register.git",
+                "reference": "d70064a1a1215fe3271ae45c5d116d74debeeaeb"
             },
-            "funding": [
-                {
-                    "type": "patreon",
-                    "url": "https://www.patreon.com/PresentKim"
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/presentkim-pm/resourcepack-register/zipball/d70064a1a1215fe3271ae45c5d116d74debeeaeb",
+                "reference": "d70064a1a1215fe3271ae45c5d116d74debeeaeb",
+                "shasum": ""
+            },
+            "require": {
+                "adhocore/json-comment": "^1.2",
+                "ext-zip": "*",
+                "netresearch/jsonmapper": "^4.0 || ^5.0 || ^6.0",
+                "php": "^8.4",
+                "pocketmine/pocketmine-mp": "^5.0",
+                "ramsey/uuid": "^4.7"
+            },
+            "require-dev": {
+                "axolotl-pm/pocketmine-mp": "^5.51",
+                "phpunit/phpunit": "^12.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "kim\\present\\register\\resourcepack\\": "src/kim/present/register/resourcepack/"
                 }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
             ],
-            "time": "2026-11-27T05:10:32+00:00"
+            "description": "Provides utils for registering resource packs for axolotl-pm/PocketMine-MP",
+            "support": {
+                "issues": "https://github.com/presentkim-pm/resourcepack-register/issues",
+                "source": "https://github.com/presentkim-pm/resourcepack-register/tree/2.2.0"
+            },
+            "time": "2026-12-01T21:00:57+00:00"
         },
         {
             "name": "sebastian/cli-parser",
