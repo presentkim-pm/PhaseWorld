@@ -64,6 +64,9 @@ final class PhaseWorldCommand extends BaseCommand{
 
     private const CONFIRM = "confirm";
 
+    /** The icon of the join toast, a texture of the vanilla resource pack */
+    private const TOAST_ICON = "textures/items/ender_pearl";
+
     /** Translation keys of the names that the usage shows instead of the parameter names */
     private const TEMPLATE_DISPLAY_NAME = "phaseworld.parameter.template";
     private const INSTANCE_DISPLAY_NAME = "phaseworld.parameter.instance";
@@ -74,6 +77,9 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @var \WeakMap<Player, Position> Where each player was before they moved into an instance */
     private \WeakMap $returnPoints;
+
+    /** Who is closing an instance with the command right now, they know already, so they get no notice */
+    private ?Player $closer = null;
 
     public function __construct(
         private readonly PhaseWorld $plugin,
@@ -168,11 +174,13 @@ final class PhaseWorldCommand extends BaseCommand{
     public function onInstanceClosing(World $world, string $instanceName, InstanceCloseReason $reason) : void{
         $disabling = $reason === InstanceCloseReason::PLUGIN_DISABLE;
         foreach($world->getPlayers() as $player){
-            $this->sendMessage(
-                $player,
-                $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed",
-                [$instanceName]
-            );
+            if($player !== $this->closer){
+                $this->sendMessage(
+                    $player,
+                    $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed",
+                    [$instanceName]
+                );
+            }
             if(!$disabling){
                 $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{});
             }
@@ -206,6 +214,7 @@ final class PhaseWorldCommand extends BaseCommand{
     /** @param array<int|string, mixed> $args */
     private function executeList(CommandSender $sender, array $args, Overload $overload) : bool{
         $type = strtolower(self::stringArg($args, "type"));
+        // The type is one of the fixed words of the enum, so its usage is not translated
         if(!in_array($type, ["", "template", "instance"], true)){
             $this->sendFailure($sender, "phaseworld.command.list.usage");
             return true;
@@ -280,12 +289,15 @@ final class PhaseWorldCommand extends BaseCommand{
             return true;
         }
 
-        $this->leaveInstance($sender, function(Player $player, bool $arrived) use ($instanceName) : void{
+        $started = $this->leaveInstance($sender, function(Player $player, bool $arrived) use ($instanceName) : void{
             if($arrived){
                 $this->sendMessage($player, "phaseworld.command.leave.success", [$instanceName]);
                 $this->playSound($player, FeedbackSounds::success());
             }
         });
+        if(!$started){
+            $this->sendFailure($sender, "phaseworld.command.leave.failed");
+        }
         return true;
     }
 
@@ -294,22 +306,25 @@ final class PhaseWorldCommand extends BaseCommand{
      * of the default world when that world is gone
      *
      * @param \Closure(Player, bool) : void $onArrived
+     *
+     * @return bool false if there is no world to move to
      */
-    private function leaveInstance(Player $player, \Closure $onArrived) : void{
+    private function leaveInstance(Player $player, \Closure $onArrived) : bool{
         $returnPoint = $this->returnPoints[$player] ?? null;
         unset($this->returnPoints[$player]);
 
         $worldManager = $this->plugin->getServer()->getWorldManager();
         if($returnPoint !== null && $returnPoint->isValid() && $this->plugin->getInstanceName($returnPoint->getWorld()) === null){
             $this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint);
-            return;
+            return true;
         }
 
         $default = $worldManager->getDefaultWorld();
         if($default === null){
-            return; // the server has no world to move to, the player stays
+            return false; // the server has no world to move to, the player stays
         }
         $this->joinFadeTracker->teleport($player, $default, $onArrived);
+        return true;
     }
 
     /** @param array<int|string, mixed> $args */
@@ -372,7 +387,13 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     private function closeInstance(CommandSender $sender, string $instanceName) : void{
-        if($this->plugin->closeInstance($instanceName)){
+        $this->closer = $sender instanceof Player ? $sender : null;
+        try{
+            $closed = $this->plugin->closeInstance($instanceName);
+        }finally{
+            $this->closer = null;
+        }
+        if($closed){
             $this->sendMessage($sender, "phaseworld.command.close.success", [$instanceName]);
             if($sender instanceof Player){
                 $this->playSound($sender, FeedbackSounds::dispose());
@@ -385,6 +406,10 @@ final class PhaseWorldCommand extends BaseCommand{
     /** @param array<int|string, mixed> $args */
     private function executeReload(CommandSender $sender, array $args, Overload $overload) : bool{
         $result = $this->plugin->reloadTemplates();
+        if($result->unreadable){
+            $this->sendFailure($sender, "phaseworld.command.reload.unreadable");
+            return true;
+        }
         $lines = [
             "loaded" => $result->loaded,
             "refreshed" => $result->refreshed,
@@ -489,7 +514,8 @@ final class PhaseWorldCommand extends BaseCommand{
                 $this->getMessage("phaseworld.form.join.content", [], $player)
             );
             foreach($instanceNames as $name){
-                $form->addButton($name);
+                $players = count($this->plugin->getInstanceWorld($name)?->getPlayers() ?? []);
+                $form->addButton($this->getMessage("phaseworld.form.join.button", [$name, $players], $player));
             }
 
             $response = yield from $form->send($player);
@@ -529,14 +555,11 @@ final class PhaseWorldCommand extends BaseCommand{
                 }
             }
         );
-        if(!$this->plugin->isToastEnabled()){
-            $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
-        }
     }
 
     /**
-     * Shows the template name and the instance id with the success sound: as a toast, or as a title when the toast is off
-     * in the config (then the chat message was sent when the move started)
+     * Shows the template name and the instance id with the success sound: as a toast, or as a title and a chat message
+     * when the toast is off in the config
      */
     private function sendJoinFeedback(Player $player, string $instanceName) : void{
         $separator = strrpos($instanceName, "#");
@@ -547,11 +570,12 @@ final class PhaseWorldCommand extends BaseCommand{
                 $player,
                 $templateName,
                 $this->getMessage("phaseworld.toast.join.body", [$instanceId], $player),
-                "textures/items/ender_pearl"
+                self::TOAST_ICON
             );
             // The action bar fallback of the toast would hide the hint (and the hint the toast), so the hint waits
             $hintDelay = Toast::isToastEnabled() ? 0 : 70;
         }else{
+            $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
             $player->sendTitle(
                 $templateName,
                 $this->getMessage("phaseworld.feedback.join.subtitle", [$instanceId], $player),
@@ -563,14 +587,29 @@ final class PhaseWorldCommand extends BaseCommand{
         }
         $this->playSound($player, FeedbackSounds::success());
         if($hintDelay === 0){
-            $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
+            $this->showJoinHint($player);
             return;
         }
         $this->plugin->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use ($player) : void{
             if($player->isOnline()){
-                $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
+                $this->showJoinHint($player);
             }
         }), $hintDelay);
+    }
+
+    /** Shows the join hint, which only mentions the subcommands that the player may use (nothing if there is none) */
+    private function showJoinHint(Player $player) : void{
+        $leave = $player->hasPermission(self::PERMISSION . ".leave");
+        $help = $player->hasPermission(self::PERMISSION . ".help");
+        $key = match(true){
+            $leave && $help => "phaseworld.hint.join",
+            $leave => "phaseworld.hint.join.leave",
+            $help => "phaseworld.hint.join.help",
+            default => null
+        };
+        if($key !== null){
+            $this->plugin->showFirstUseHint($player, "join", $key);
+        }
     }
 
     /** Plays the feedback sound, unless `feedback-sound` is off in the config */
