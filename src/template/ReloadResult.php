@@ -36,13 +36,15 @@ final readonly class ReloadResult{
      * @param list<string> $removed   Loaded templates without instances whose folder is gone
      * @param list<string> $keptInUse Templates with open instances, they are left as they are until the instances close
      * @param list<string> $skipped   Folders that could not be used: rejected name, failed to open, or a duplicate
+     * @param bool         $unreadable The template directory could not be read, nothing was changed
      */
     public function __construct(
         public array $loaded = [],
         public array $refreshed = [],
         public array $removed = [],
         public array $keptInUse = [],
-        public array $skipped = []
+        public array $skipped = [],
+        public bool $unreadable = false
     ){}
 
     /** Whether the reload changed which templates there are, or their content */

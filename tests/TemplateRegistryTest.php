@@ -21,6 +21,9 @@ final class TemplateRegistryTest extends TestCase{
     private int $closed = 0;
     private int $changes = 0;
 
+    /** @var list<string> "open" and "close" in the order the providers did it */
+    private array $events = [];
+
     /** @var list<string> */
     private array $warnings = [];
 
@@ -28,17 +31,12 @@ final class TemplateRegistryTest extends TestCase{
         $this->dir = sys_get_temp_dir() . "/phaseworld-registry-" . bin2hex(random_bytes(6));
         mkdir($this->dir);
         $this->opened = $this->closed = $this->changes = 0;
+        $this->events = [];
         $this->warnings = [];
     }
 
     protected function tearDown() : void{
-        foreach(glob($this->dir . "/*/*") ?: [] as $file){
-            unlink($file);
-        }
-        foreach(glob($this->dir . "/*") ?: [] as $folder){
-            rmdir($folder);
-        }
-        rmdir($this->dir);
+        AsyncDirectoryDeleteTask::deleteDirectory($this->dir);
     }
 
     private function makeWorld(string $folder) : void{
@@ -114,9 +112,15 @@ final class TemplateRegistryTest extends TestCase{
         return new TemplateRegistry($logger, $providers, 0, function() : void{ ++$this->changes; });
     }
 
-    public function onOpened() : void{ ++$this->opened; }
+    public function onOpened() : void{
+        ++$this->opened;
+        $this->events[] = "open";
+    }
 
-    public function onClosed() : void{ ++$this->closed; }
+    public function onClosed() : void{
+        ++$this->closed;
+        $this->events[] = "close";
+    }
 
     public function testLoadNewLoadsFoldersOnce() : void{
         $this->makeWorld("Lobby");
@@ -206,5 +210,38 @@ final class TemplateRegistryTest extends TestCase{
 
         self::assertSame(2, $this->closed);
         self::assertSame([], $registry->all());
+    }
+
+    public function testReloadClosesTheOldTemplateBeforeOpeningTheFolderAgain() : void{
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+        $this->events = [];
+
+        $registry->reload($this->dir, static fn(string $name) : bool => false);
+
+        // A LevelDB folder is locked while it is open, so it has to be closed before it is opened again
+        self::assertSame(["close", "open"], $this->events);
+    }
+
+    public function testReloadReportsAFolderThatCannotBeRead() : void{
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+
+        $result = $registry->reload($this->dir . "/missing", static fn(string $name) : bool => false);
+
+        self::assertTrue($result->unreadable);
+        self::assertFalse($result->hasChanges());
+        self::assertNotNull($registry->get("lobby"));
+    }
+
+    public function testHiddenFoldersAreSkipped() : void{
+        $this->makeWorld(".git");
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+
+        self::assertSame(1, $registry->loadNew($this->dir));
+        self::assertSame(["lobby"], array_keys($registry->all()));
     }
 }

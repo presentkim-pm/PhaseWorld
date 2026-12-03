@@ -92,8 +92,12 @@ final class TemplateRegistry{
      */
     public function loadNew(string $dir) : int{
         $loaded = 0;
-        [$folders] = $this->scan($dir);
-        foreach($folders as $key => $folder){
+        $scanned = $this->scan($dir);
+        if($scanned === null){
+            $this->logger->warning("Could not read the template directory '$dir'");
+            return 0;
+        }
+        foreach($scanned[0] as $key => $folder){
             if(!isset($this->templates[$key]) && $this->load($folder, rtrim($dir, "/") . "/" . $folder)){
                 ++$loaded;
             }
@@ -112,7 +116,12 @@ final class TemplateRegistry{
         $dir = rtrim($dir, "/") . "/";
         $loaded = $refreshed = $removed = $keptInUse = $skipped = [];
 
-        [$folders, $skipped] = $this->scan($dir);
+        $scanned = $this->scan($dir);
+        if($scanned === null){
+            $this->logger->warning("Could not read the template directory '$dir', the templates are left as they are");
+            return new ReloadResult(unreadable: true);
+        }
+        [$folders, $skipped] = $scanned;
         foreach($folders as $key => $folder){
             $path = $dir . $folder;
             if(!isset($this->templates[$key])){
@@ -126,13 +135,18 @@ final class TemplateRegistry{
                     $keptInUse[] = $key;
                     continue;
                 }
-                // The new one is opened first, so a folder that broke keeps the old template working
+                // The old one is closed first: a database such as LevelDB is locked by the provider that has it open,
+                // so the same folder cannot be opened twice
+                $this->templates[$key]->close();
                 $template = $this->open($key, $path);
                 if($template === null){
+                    // The folder broke: the old template is closed already, so it cannot be kept
+                    unset($this->templates[$key], $this->paths[$key]);
+                    $removed[] = $key;
                     $skipped[] = $folder;
+                    $this->changed();
                     continue;
                 }
-                $this->templates[$key]->close();
                 $this->templates[$key] = $template;
                 $this->paths[$key] = $path;
                 $refreshed[] = $key;
@@ -170,19 +184,21 @@ final class TemplateRegistry{
      * The world folders of the directory by lowercase name. When folders differ only in case, the first one in the
      * alphabet is used and the others are warned about and listed second.
      *
-     * @return array{array<string, string>, list<string>} lowercase name => folder name, and the ignored duplicates
+     * @return array{array<string, string>, list<string>}|null lowercase name => folder name, and the ignored
+     *                                                           duplicates; null if the directory cannot be read
      */
-    private function scan(string $dir) : array{
+    private function scan(string $dir) : ?array{
         $duplicates = [];
-        $files = scandir($dir);
+        $files = is_dir($dir) ? @scandir($dir) : false;
         if($files === false){
-            return [[], []];
+            return null;
         }
         sort($files, SORT_STRING);
 
         $folders = [];
         foreach($files as $file){
-            if($file === "." || $file === ".." || !is_dir(rtrim($dir, "/") . "/" . $file)){
+            // A folder that starts with a dot is hidden (.git, .DS_Store...), it is not a world
+            if($file[0] === "." || !is_dir(rtrim($dir, "/") . "/" . $file)){
                 continue;
             }
             $key = InstanceName::normalizeTemplate($file);
@@ -206,7 +222,7 @@ final class TemplateRegistry{
         $matching = $this->providers->getMatchingProviders($path);
         $providerName = array_key_first($matching);
         if($providerName === null){
-            $this->logger->error("Template '$name' is not loaded: no world provider matches the folder '$path'");
+            $this->logger->warning("Folder '$name' is skipped: it is not a world that a provider can open");
             return null;
         }
 
