@@ -44,6 +44,31 @@ final class TemplateRegistryTest extends TestCase{
         BedrockWorldData::generate($this->dir . "/" . $folder, $folder, new WorldCreationOptions());
     }
 
+    /** Makes the folder look edited since it was opened */
+    private function touchLevel(string $folder) : void{
+        touch($this->dir . "/" . $folder . "/level.dat", time() + 100);
+    }
+
+    public function testReloadLeavesUnchangedTemplatesOpen() : void{
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+        $lobby = $registry->get("lobby");
+
+        $unchanged = $registry->reload($this->dir, static fn(string $name) : bool => false);
+
+        self::assertSame([], $unchanged->refreshed);
+        self::assertSame([], $unchanged->keptInUse);
+        self::assertFalse($unchanged->hasChanges());
+        self::assertSame($lobby, $registry->get("lobby"));
+        self::assertFalse($lobby?->isClosed());
+
+        // A change is picked up once, then the new mtime is the one that counts
+        $this->touchLevel("lobby");
+        self::assertSame(["lobby"], $registry->reload($this->dir, static fn(string $name) : bool => false)->refreshed);
+        self::assertSame([], $registry->reload($this->dir, static fn(string $name) : bool => false)->refreshed);
+    }
+
     private function createRegistry() : TemplateRegistry{
         $test = $this;
         $entry = new class($test) extends WorldProviderManagerEntry{
@@ -151,6 +176,7 @@ final class TemplateRegistryTest extends TestCase{
         $registry->loadNew($this->dir);
         $oldLobby = $registry->get("lobby");
         self::assertNotNull($oldLobby);
+        $this->touchLevel("lobby");
 
         $this->makeWorld("new");
         AsyncDirectoryDeleteTask::deleteDirectory($this->dir . "/old");
@@ -175,6 +201,7 @@ final class TemplateRegistryTest extends TestCase{
         $lobby = $registry->get("lobby");
         $old = $registry->get("old");
         AsyncDirectoryDeleteTask::deleteDirectory($this->dir . "/old");
+        $this->touchLevel("lobby");
 
         $result = $registry->reload($this->dir, static fn(string $name) : bool => true);
 
@@ -217,6 +244,7 @@ final class TemplateRegistryTest extends TestCase{
         $registry = $this->createRegistry();
         $registry->loadNew($this->dir);
         $this->events = [];
+        $this->touchLevel("lobby");
 
         $registry->reload($this->dir, static fn(string $name) : bool => false);
 

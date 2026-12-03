@@ -39,6 +39,9 @@ final class TemplateRegistry{
     /** @var array<string, string> lowercase template name => the folder it was loaded from */
     private array $paths = [];
 
+    /** @var array<string, int> lowercase template name => the modification time of its folder when it was opened */
+    private array $mtimes = [];
+
     /**
      * @param int                $maxChunks Chunks one template keeps in memory, 0 for no limit
      * @param \Closure() : void|null $onChanged Called when a template is added or removed
@@ -81,6 +84,7 @@ final class TemplateRegistry{
 
         $this->templates[$name] = $template;
         $this->paths[$name] = $path;
+        $this->mtimes[$name] = self::modifiedAt($path);
         $this->changed();
         return true;
     }
@@ -107,8 +111,11 @@ final class TemplateRegistry{
 
     /**
      * Brings the templates in line with the folders of the directory: loads the new folders, opens the loaded
-     * templates again that no instance uses, and removes the ones whose folder is gone. A template that instances
-     * use is not touched, closing it would break their chunks.
+     * templates again that changed and that no instance uses, and removes the ones whose folder is gone. A template
+     * that instances use is not touched, closing it would break their chunks.
+     *
+     * A template counts as changed when the modification time of its `level.dat` (of the folder if there is none) is
+     * not the one from when it was opened, so the others are left open as they are.
      *
      * @param \Closure(string) : bool $isInUse Whether instances of the template (lowercase name) are open
      */
@@ -131,6 +138,9 @@ final class TemplateRegistry{
                     $skipped[] = $folder;
                 }
             }elseif($this->isFrom($key, $dir)){
+                if(self::modifiedAt($path) === ($this->mtimes[$key] ?? null)){
+                    continue;
+                }
                 if($isInUse($key)){
                     $keptInUse[] = $key;
                     continue;
@@ -141,7 +151,7 @@ final class TemplateRegistry{
                 $template = $this->open($key, $path);
                 if($template === null){
                     // The folder broke: the old template is closed already, so it cannot be kept
-                    unset($this->templates[$key], $this->paths[$key]);
+                    unset($this->templates[$key], $this->paths[$key], $this->mtimes[$key]);
                     $removed[] = $key;
                     $skipped[] = $folder;
                     $this->changed();
@@ -149,6 +159,7 @@ final class TemplateRegistry{
                 }
                 $this->templates[$key] = $template;
                 $this->paths[$key] = $path;
+                $this->mtimes[$key] = self::modifiedAt($path);
                 $refreshed[] = $key;
             }
         }
@@ -162,7 +173,7 @@ final class TemplateRegistry{
                 continue;
             }
             $template->close();
-            unset($this->templates[$key], $this->paths[$key]);
+            unset($this->templates[$key], $this->paths[$key], $this->mtimes[$key]);
             $removed[] = $key;
         }
 
@@ -178,6 +189,7 @@ final class TemplateRegistry{
         }
         $this->templates = [];
         $this->paths = [];
+        $this->mtimes = [];
     }
 
     /**
@@ -212,6 +224,14 @@ final class TemplateRegistry{
             $folders[$key] = $file;
         }
         return [$folders, $duplicates];
+    }
+
+    /** The modification time of the level.dat of the world folder, of the folder itself if it has none, 0 if unknown */
+    private static function modifiedAt(string $path) : int{
+        clearstatcache();
+        $levelDat = rtrim($path, "/") . "/level.dat";
+        $time = filemtime(is_file($levelDat) ? $levelDat : $path);
+        return $time === false ? 0 : $time;
     }
 
     private function isFrom(string $key, string $dir) : bool{
