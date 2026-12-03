@@ -29,6 +29,7 @@ namespace kim\present\phaseworld\data;
 
 use kim\present\phaseworld\PhaseWorld;
 use pocketmine\world\format\io\ChunkData;
+use pocketmine\world\format\io\LoadedChunkData;
 use pocketmine\world\format\io\WorldData;
 use pocketmine\world\format\io\WorldProvider;
 use pocketmine\world\World;
@@ -73,6 +74,7 @@ class TemplateData{
         return null;
     }
 
+    /** @return \Generator<array{int, int}, LoadedChunkData, void, void> */
     public function getAllChunks() : \Generator{
         return $this->provider->getAllChunks();
     }

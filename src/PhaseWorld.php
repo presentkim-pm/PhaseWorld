@@ -61,7 +61,6 @@ final class PhaseWorld extends PluginBase{
     private array $instances = [];
 
     private ?PhaseWorldCommand $command = null;
-    private ?JoinFadeTracker $joinFadeTracker = null;
 
     /** Whether the arrival in an instance is shown as a toast (the `toast` key of the config) */
     private bool $toast = false;
@@ -100,9 +99,9 @@ final class PhaseWorld extends PluginBase{
         ), 1);
 
         CompletionRegistry::getInstance()->activate($this);
-        $this->joinFadeTracker = new JoinFadeTracker($this, $config->joinFadeMaxWait);
-        $this->getServer()->getPluginManager()->registerEvents($this->joinFadeTracker, $this);
-        $this->command = new PhaseWorldCommand($this, $this->joinFadeTracker);
+        $joinFadeTracker = new JoinFadeTracker($this, $config->joinFadeMaxWait);
+        $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
+        $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
         FeedbackPreferences::registerCommand($this);
     }

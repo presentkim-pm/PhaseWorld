@@ -159,8 +159,14 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     /** @param array<int|string, mixed> $args */
+    private static function stringArg(array $args, string $key) : string{
+        $value = $args[$key] ?? "";
+        return is_string($value) ? $value : "";
+    }
+
+    /** @param array<int|string, mixed> $args */
     private function executeList(CommandSender $sender, array $args, Overload $overload) : bool{
-        $type = strtolower($args["type"] ?? "");
+        $type = strtolower(self::stringArg($args, "type"));
         if(!in_array($type, ["", "template", "instance"], true)){
             $this->sendFailure($sender, "phaseworld.command.list.usage");
             return true;
@@ -185,7 +191,7 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @param array<int|string, mixed> $args */
     private function executeCreate(CommandSender $sender, array $args, Overload $overload) : bool{
-        $name = $args["template"] ?? "";
+        $name = self::stringArg($args, "template");
         if($name === ""){
             if($sender instanceof Player){
                 $this->sendTemplateListForm($sender);
@@ -212,7 +218,7 @@ final class PhaseWorldCommand extends BaseCommand{
             return true;
         }
 
-        $name = $args["instance"] ?? "";
+        $name = self::stringArg($args, "instance");
         if($name === ""){
             $this->sendInstanceListForm($sender);
             return true;
@@ -230,7 +236,7 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @param array<int|string, mixed> $args */
     private function executeClose(CommandSender $sender, array $args, Overload $overload) : bool{
-        $instanceName = $args["instance"] ?? "";
+        $instanceName = self::stringArg($args, "instance");
         if($instanceName === ""){
             // Without a name, a player closes the instance they are in
             $world = $sender instanceof Player ? $sender->getWorld() : null;
@@ -331,7 +337,7 @@ final class PhaseWorldCommand extends BaseCommand{
             }
 
             $response = yield from $form->send($player);
-            if($response !== null && isset($templateNames[$response])){
+            if(is_int($response) && isset($templateNames[$response])){
                 $this->createInstance($player, $templateNames[$response]);
             }
         }, null, [FormValidationException::class => static function() : void{}]);
@@ -350,7 +356,7 @@ final class PhaseWorldCommand extends BaseCommand{
             }
 
             $response = yield from $form->send($player);
-            if($response !== null && isset($instanceNames[$response])){
+            if(is_int($response) && isset($instanceNames[$response])){
                 // The instance may have been closed while the form was open
                 $world = $this->plugin->getInstanceWorld($instanceNames[$response]);
                 if($world === null){
@@ -424,7 +430,7 @@ final class PhaseWorldCommand extends BaseCommand{
     /**
      * Sends the message, with the error sound to a player
      *
-     * @param array<int|string, string|int> $params
+     * @param array<int, float|int|string> $params
      */
     private function sendFailure(CommandSender $sender, string $key, array $params = []) : void{
         $this->sendMessage($sender, $key, $params);

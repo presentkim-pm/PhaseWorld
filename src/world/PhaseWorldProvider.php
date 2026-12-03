@@ -75,7 +75,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         $clone = clone $source;
         if($clone instanceof BaseNbtWorldData){
             (new \ReflectionProperty(BaseNbtWorldData::class, "compoundTag"))
-                ->setValue($clone, clone $source->getCompoundTag());
+                ->setValue($clone, clone $clone->getCompoundTag());
         }
         return $clone;
     }
@@ -128,6 +128,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         $this->plugin->removeInstance(basename($this->path));
     }
 
+    /** @return \Generator<array{int, int}, LoadedChunkData, void, void> */
     public function getAllChunks(bool $skipCorrupted = false, ?\Logger $logger = null) : \Generator{
         if($this->template === null){
             return;
@@ -140,6 +141,6 @@ final class PhaseWorldProvider implements WritableWorldProvider{
     }
 
     public function calculateChunkCount() : int{
-        return $this->template ? $this->template->calculateChunkCount() : 0;
+        return $this->template?->calculateChunkCount() ?? 0;
     }
 }
