@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.5.0 (2026-12-03)
+
+### ✨ New features
+- `/phaseworld leave` takes a player out of an instance without closing it, back to where they were before they moved
+  into an instance (the spawn of the default world if that world is gone).
+- When an instance is closed (by the command, another plugin or `empty-instance-timeout`), the players in it are told and
+  moved out first. When the plugin is disabled they are only told. The console command to confirm a close shows how many
+  players are in the instance.
+- `/phaseworld reload` also opens the templates without open instances again to pick up changes, removes the templates
+  whose folder is gone, warns about folders whose names differ only by case, and reports every group with the names
+  (loaded, reloaded, removed, kept because of open instances, skipped).
+- The messages of a failed `create` tell why: no such template, `max-instances` reached, cancelled by a plugin, folder
+  failed or world failed to load.
+- A player who opens the create or join form with nothing to pick gets a message (with where the `templates` folder is)
+  instead of an empty form, and joining the instance the player is in already says so instead of fading again.
+- A permission for each sub command: `phaseworld.command.list`, `.create`, `.join`, `.leave`, `.close`, `.reload` and
+  `.help`, all op by default and all children of `phaseworld.command`.
+- New `config.yml` options: `feedback-sound`, `player-feedback-toggle` (default `false`, so `/feedbacksound` is only
+  registered when turned on), `first-use-hint`, `max-instances`, `empty-instance-timeout` and `template-cache-max-chunks`.
+  A value of the wrong type or out of range is replaced and logged as a warning.
+- API: `createInstanceOrThrow()` with `InstanceCreateException` (the reason is one of `TEMPLATE_NOT_FOUND`, `LIMIT_REACHED`,
+  `CANCELLED`, `DIRECTORY_FAILED` and `LOAD_FAILED`), `reloadTemplates()`, `getInstanceName(World)`,
+  `addInstancePreCloseHook()`, the cancellable `PhaseWorldInstancePreCreateEvent`, `PhaseWorldInstanceCloseEvent` and
+  `PhaseWorldInstanceCreateEvent::getInstanceName()`.
+
+### 🔄 Changes
+- Requires config-reader `^1.4`.
+- The first-use hint is shorter and points to `/phaseworld leave` and `/phaseworld help`, instead of telling players to close
+  an instance they may share.
+- `closeInstance()` takes an optional reason, and `PhaseWorld` hands the templates and the instances to `TemplateRegistry`
+  and `InstanceManager`. The public methods are the same.
+- The chunk cache of a template keeps the chunks that the provider made as they are instead of cloning them twice.
+- PHPStan level 9 with the strict rules runs in CI (`composer analyse`).
+- The Korean messages are tidied, the `phaseworld.command.onlyPlayer` key is removed in favor of `commands.generic.onlyPlayer`,
+  and `commands.generic.permission` is red like the other errors.
+- A template folder with `#` in its name is refused, with the reason in the log, and an instance name is split at its last `#`.
+- At startup only folders named `template#id` in `.phase_instance` are deleted, and ones of live instances are skipped.
+
+### 🐛 Fixes
+- Closing an instance, the autosave and the server stop no longer overwrite the `level.dat` of the template (the name and
+  the time of the instance were written into it). Instances are never saved to disk now.
+- Template names are not case-sensitive in the API: `createInstance("Lobby")` found no template before, and left an empty
+  folder. The template is checked before the folder is made.
+- A template folder with `#` in its name could be listed but never made an instance.
+- A folder that could not be deleted is reported in the log instead of being ignored, and an instance folder is never
+  deleted twice at once.
+- `onDisable` catches every `\Throwable`, and a `templates` folder that cannot be made disables the plugin with a clear
+  message.
+
 ## 2.4.0 (2026-12-02)
 
 ### ✨ New features
@@ -8,6 +57,9 @@
   instead of the title and the chat message. A server that does not require the toast pack shows it on the action bar,
   and the first-use hint waits until it is gone.
 - `toast` in `config.yml` (default `true`): `false` shows the title and the chat message as before.
+
+### 🔄 Changes
+- Requires toast-utils `^1.0`.
 
 ## 2.3.0 (2026-12-02)
 
