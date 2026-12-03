@@ -28,16 +28,18 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\camera;
 
 use pocketmine\player\Player;
-use pocketmine\world\World;
 
-/** A join that waits for the chunk the player arrives in */
+/**
+ * A join that waits for the chunk the player arrives in. It keeps the folder name of the world and not the world, so
+ * the delayed task does not hold a world that was unloaded meanwhile in memory.
+ */
 final class PendingJoin{
 
     public bool $releaseScheduled = false;
 
     /** @param \Closure(Player, bool) : void $onArrived */
     public function __construct(
-        public readonly World $world,
+        public readonly string $worldName,
         public readonly int $chunkX,
         public readonly int $chunkZ,
         public readonly int $startTick,

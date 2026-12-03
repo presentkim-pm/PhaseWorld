@@ -42,6 +42,9 @@ use pocketmine\world\World;
  * (or when the longest wait is over), instead of after a fixed time.
  *
  * Without CameraAPI the player is teleported at once.
+ *
+ * A player has one pending join: a new teleport replaces the previous one, and the callback of the replaced one is never
+ * called (neither is the one of a player who quit).
  */
 final class JoinFadeTracker implements Listener{
 
@@ -82,7 +85,7 @@ final class JoinFadeTracker implements Listener{
         $player->teleport($spawn);
 
         $join = new PendingJoin(
-            $world,
+            $world->getFolderName(),
             $spawn->getFloorX() >> 4,
             $spawn->getFloorZ() >> 4,
             $this->plugin->getServer()->getTick(),
@@ -97,6 +100,16 @@ final class JoinFadeTracker implements Listener{
         if($player->hasReceivedChunk($join->chunkX, $join->chunkZ)){
             $this->onChunkReady($player, $join); // e.g. the player was in the world already
         }
+    }
+
+    /** Whether a player is on the way to the world, which then is not empty even if nobody is in it yet */
+    public function isJoining(string $worldName) : bool{
+        foreach($this->pending as $join){
+            if($join->worldName === $worldName){
+                return true;
+            }
+        }
+        return false;
     }
 
     public function onPostChunkSend(PlayerPostChunkSendEvent $event) : void{
@@ -146,7 +159,7 @@ final class JoinFadeTracker implements Listener{
               ->stay(0.0)
               ->out(self::FADE_OUT_SECONDS)
               ->send();
-        ($join->onArrived)($player, $player->getWorld() === $join->world);
+        ($join->onArrived)($player, $player->getWorld()->getFolderName() === $join->worldName);
     }
 
     /** @param \Closure() : void $task */
