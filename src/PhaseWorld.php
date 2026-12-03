@@ -116,6 +116,7 @@ final class PhaseWorld extends PluginBase{
         $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
         $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
+        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...));
         if($this->config->playerFeedbackToggle){
             FeedbackPreferences::registerCommand($this);
         }

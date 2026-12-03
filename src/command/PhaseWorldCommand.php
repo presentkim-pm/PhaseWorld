@@ -38,6 +38,7 @@ use kim\present\lib\command\parameter\defaults\StringParameter;
 use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\libasynform\SimpleForm;
 use kim\present\phaseworld\camera\JoinFadeTracker;
+use kim\present\phaseworld\instance\InstanceCloseReason;
 use kim\present\phaseworld\PhaseWorld;
 use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
@@ -148,6 +149,24 @@ final class PhaseWorldCommand extends BaseCommand{
             $manager->addPermission(new Permission($permissionName));
         }
         $manager->getPermission(self::PERMISSION)?->addChild($permissionName, true);
+    }
+
+    /**
+     * Tells the players in an instance that it is closing and moves them out first, like /phaseworld leave does. When
+     * the plugin is disabled they are only told: the server moves them while it unloads the world.
+     */
+    public function onInstanceClosing(World $world, string $instanceName, InstanceCloseReason $reason) : void{
+        $disabling = $reason === InstanceCloseReason::PLUGIN_DISABLE;
+        foreach($world->getPlayers() as $player){
+            $this->sendMessage(
+                $player,
+                $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed",
+                [$instanceName]
+            );
+            if(!$disabling){
+                $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{});
+            }
+        }
     }
 
     /** Updates the template and instance names the clients complete, call it whenever one of them changes */
@@ -303,7 +322,8 @@ final class PhaseWorldCommand extends BaseCommand{
         }
 
         $instanceName = basename($instanceName);
-        if($this->plugin->getInstanceWorld($instanceName) === null){
+        $instanceWorld = $this->plugin->getInstanceWorld($instanceName);
+        if($instanceWorld === null){
             $this->sendFailure($sender, "phaseworld.command.instance.notFound", [$instanceName]);
             return true;
         }
@@ -315,7 +335,8 @@ final class PhaseWorldCommand extends BaseCommand{
         }else{
             $this->sendMessage($sender, "phaseworld.command.close.console", [
                 $instanceName,
-                $overload->getBaseCommand()->getName()
+                $overload->getBaseCommand()->getName(),
+                count($instanceWorld->getPlayers())
             ]);
         }
         return true;
