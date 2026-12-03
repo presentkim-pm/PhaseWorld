@@ -104,7 +104,8 @@ final class InstanceManager{
      * when the instance is deleted.
      *
      * The same closure object is added once, adding it again is ignored. A hook with an owner is skipped and dropped
-     * once the owner is disabled, so a plugin that forgets to remove its hook does not leave a dead one behind.
+     * once the owner is disabled, so a plugin that forgets to remove its hook does not leave a dead one behind. Add the
+     * hook in onEnable(): a dropped hook does not come back when its owner is enabled again.
      *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
      * @param Plugin|null $owner The plugin that adds the hook
@@ -122,7 +123,7 @@ final class InstanceManager{
     }
 
     /**
-     * Removes a hook added with {@link addPreCloseHook()}
+     * Removes a hook added with {@link addPreCloseHook()}. Only who holds the closure object can remove it.
      *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The very same closure object that was added
      *

@@ -134,7 +134,9 @@ final class PhaseWorld extends PluginBase{
             $this
         );
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
-        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...), $this);
+        // Without an owner: this plugin is disabled already while onDisable() closes the instances, and the players
+        // in them are still told why they are moved
+        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...));
         if($this->config->playerFeedbackToggle){
             FeedbackPreferences::registerCommand($this);
         }
