@@ -30,32 +30,62 @@ namespace kim\present\phaseworld\task;
 use pocketmine\scheduler\AsyncTask;
 
 final class AsyncDirectoryDeleteTask extends AsyncTask{
+    private const CALLBACK_KEY = "onCompleted";
 
-    public function __construct(private readonly string $dir){}
-
-    public function onRun() : void{
-        self::deleteDirectory($this->dir);
+    /**
+     * @param \Closure(list<string>) : void|null $onCompleted Called on the main thread with the paths that could not be
+     *                                                         deleted, an empty list when everything was deleted
+     */
+    public function __construct(private readonly string $dir, ?\Closure $onCompleted = null){
+        if($onCompleted !== null){
+            $this->storeLocal(self::CALLBACK_KEY, $onCompleted);
+        }
     }
 
-    /** Deletes the directory with its contents on the current thread, symbolic links are removed but not followed */
-    public static function deleteDirectory(string $dir) : void{
+    public function onRun() : void{
+        $this->setResult(self::deleteDirectory($this->dir));
+    }
+
+    public function onCompletion() : void{
+        $failed = $this->getResult();
+        if(!is_array($failed)){
+            return; // the task crashed, the server logs it
+        }
+
+        $onCompleted = $this->fetchLocal(self::CALLBACK_KEY);
+        if($onCompleted instanceof \Closure){
+            $onCompleted(array_values(array_filter($failed, is_string(...))));
+        }
+    }
+
+    /**
+     * Deletes the directory with its contents on the current thread, symbolic links are removed but not followed.
+     * It goes on after a failure, so one file that is locked does not keep the rest.
+     *
+     * @return list<string> The paths that could not be deleted
+     */
+    public static function deleteDirectory(string $dir) : array{
         if(!is_dir($dir)){
-            return;
+            return [];
         }
 
         $files = scandir($dir);
         if($files === false){
-            return;
+            return [$dir];
         }
 
+        $failed = [];
         foreach(array_diff($files, ['.', '..']) as $file){
             $path = "$dir/$file";
             if(is_dir($path) && !is_link($path)){
-                self::deleteDirectory($path);
-            }else{
-                unlink($path);
+                array_push($failed, ...self::deleteDirectory($path));
+            }elseif(!@unlink($path)){
+                $failed[] = $path;
             }
         }
-        rmdir($dir);
+        if(!@rmdir($dir) && !in_array($dir, $failed, true)){
+            $failed[] = $dir;
+        }
+        return $failed;
     }
 }

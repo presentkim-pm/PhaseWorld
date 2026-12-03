@@ -61,6 +61,9 @@ final class PhaseWorld extends PluginBase{
     /** @var array<string, string> world name (with the instance directory prefix) => template name */
     private array $instances = [];
 
+    /** @var array<string, true> directory => true, the instance directories that are being deleted */
+    private array $deleting = [];
+
     private ?PhaseWorldCommand $command = null;
 
     private PhaseWorldConfig $config;
@@ -175,9 +178,18 @@ final class PhaseWorld extends PluginBase{
         }
 
         foreach(array_diff($files, ['.', '..']) as $file){
-            if(is_dir($phaseBaseDir . $file)){
-                $this->removeInstance($file);
+            if(!is_dir($phaseBaseDir . $file)){
+                continue;
             }
+            // Only the folders this plugin makes, a folder of anyone else in there is left alone
+            if(!InstanceName::isGenerated($file)){
+                $this->getLogger()->debug("Skipped '$file' in the instance directory: not an instance folder name");
+                continue;
+            }
+            if(isset($this->instances[self::PHASE_INSTANCE_DIR . $file])){
+                continue; // a live instance, e.g. one that was created before the delayed cleanup ran
+            }
+            $this->removeInstance($file);
         }
     }
 
@@ -235,12 +247,34 @@ final class PhaseWorld extends PluginBase{
             return;
         }
 
+        if(isset($this->deleting[$worldDir])){
+            return; // already being deleted
+        }
+
         if($this->isEnabled()){
-            $this->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask($worldDir));
+            $this->deleting[$worldDir] = true;
+            $this->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask(
+                $worldDir,
+                function(array $failed) use ($worldDir, $instanceName) : void{
+                    unset($this->deleting[$worldDir]);
+                    $this->warnDeleteFailures($instanceName, $failed);
+                }
+            ));
         }else{
             // While the server is shutting down the async pool may not run the task anymore
-            AsyncDirectoryDeleteTask::deleteDirectory($worldDir);
+            $this->warnDeleteFailures($instanceName, AsyncDirectoryDeleteTask::deleteDirectory($worldDir));
         }
+    }
+
+    /** @param list<string> $failed */
+    private function warnDeleteFailures(string $instanceName, array $failed) : void{
+        if(count($failed) === 0){
+            return;
+        }
+        $this->getLogger()->warning(
+            "Could not delete " . count($failed) . " file(s) of the instance '$instanceName', "
+            . "delete the folder by hand: " . implode(", ", array_slice($failed, 0, 3)) . (count($failed) > 3 ? ", ..." : "")
+        );
     }
 
     /**
