@@ -62,6 +62,9 @@ final class PhaseWorldProvider implements WritableWorldProvider{
 
         $this->minY = $this->template->getMinY();
         $this->maxY = $this->template->getMaxY();
+
+        // Known from here on, even when the world was loaded by another plugin and not by createInstance()
+        $this->plugin->registerInstance(basename($path), $templateName);
     }
 
     /**
@@ -73,8 +76,14 @@ final class PhaseWorldProvider implements WritableWorldProvider{
     public static function cloneWorldData(WorldData $source) : WorldData{
         $clone = clone $source;
         if($clone instanceof BaseNbtWorldData){
-            (new \ReflectionProperty(BaseNbtWorldData::class, "compoundTag"))
-                ->setValue($clone, clone $clone->getCompoundTag());
+            // PocketMine has no way to replace the compound, so the property is set by reflection
+            if(!property_exists(BaseNbtWorldData::class, "compoundTag")){
+                throw new \RuntimeException(
+                    "This PocketMine version has no BaseNbtWorldData::\$compoundTag, PhaseWorld cannot copy the world data"
+                );
+            }
+            $property = new \ReflectionProperty(BaseNbtWorldData::class, "compoundTag");
+            $property->setValue($clone, clone $clone->getCompoundTag());
         }
         return $clone;
     }
@@ -102,7 +111,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         }
 
         return new LoadedChunkData(
-            PhaseWorld::cloneChunkData($chunk),
+            TemplateData::cloneChunk($chunk),
             false,
             LoadedChunkData::FIXER_FLAG_NONE
         );
@@ -133,9 +142,9 @@ final class PhaseWorldProvider implements WritableWorldProvider{
             return;
         }
 
-        foreach($this->template->getAllChunks() as $xz => $chunkData){
+        foreach($this->template->getAllChunks($skipCorrupted, $logger) as $xz => $chunkData){
             [$x, $z] = $xz;
-            yield [$x, $z] => new LoadedChunkData(PhaseWorld::cloneChunkData($chunkData->getData()), false, 0);
+            yield [$x, $z] => new LoadedChunkData(TemplateData::cloneChunk($chunkData->getData()), false, 0);
         }
     }
 

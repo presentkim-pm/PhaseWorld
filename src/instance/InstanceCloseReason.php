@@ -35,4 +35,6 @@ enum InstanceCloseReason{
     case EMPTY_TIMEOUT;
     /** The plugin is being disabled, e.g. the server is stopping */
     case PLUGIN_DISABLE;
+    /** Something else unloaded the world, e.g. another plugin with WorldManager::unloadWorld() */
+    case EXTERNAL;
 }

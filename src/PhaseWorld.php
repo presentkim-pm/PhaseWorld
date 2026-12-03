@@ -46,7 +46,6 @@ use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
-use pocketmine\utils\Utils;
 use pocketmine\world\format\io\ChunkData;
 use pocketmine\world\World;
 
@@ -185,6 +184,16 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
+     * Makes the instance known. The provider calls it when an instance world is loaded, so that instances loaded by
+     * another plugin with WorldManager::loadWorld() count as instances too.
+     *
+     * @internal
+     */
+    public function registerInstance(string $instanceName, string $templateName) : void{
+        $this->instanceManager->register($instanceName, $templateName);
+    }
+
+    /**
      * Forgets the instance and deletes its directory, in the background while the plugin is enabled.
      *
      * @param string $instanceName The instance directory name (`template#id`); a world name with the
@@ -207,8 +216,9 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Adds a hook that runs right before an instance is unloaded by closeInstance(), by the timer of
-     * `empty-instance-timeout` and when the plugin is disabled. The players are still in the world then.
+     * Adds a hook that runs when an instance is about to be unloaded, whoever unloads it: closeInstance(), the timer of
+     * `empty-instance-timeout`, the disabling of the plugin or another plugin. It runs after the WorldUnloadEvent and
+     * only if no plugin cancelled it, so the unload goes on after the hook, and the players are still in the world.
      *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
      */
@@ -258,16 +268,17 @@ final class PhaseWorld extends PluginBase{
         return $this->templates->load($name, $path);
     }
 
+    /** @deprecated Use {@link TemplateData::cloneChunk()} */
     public static function cloneChunkData(ChunkData $source) : ChunkData{
-        return new ChunkData(
-            Utils::cloneObjectArray($source->getSubChunks()),
-            $source->isPopulated(),
-            Utils::cloneObjectArray($source->getEntityNBT()),
-            Utils::cloneObjectArray($source->getTileNBT())
-        );
+        return TemplateData::cloneChunk($source);
     }
 
-    /** @return array<string, string> world name => template name */
+    /**
+     * The open instances. Unlike {@link getInstanceNames()} the keys are world names, with the
+     * {@link PHASE_INSTANCE_DIR} prefix, which is what {@link createInstance()} returns too.
+     *
+     * @return array<string, string> world name => template name
+     */
     public function getInstances() : array{
         return $this->instanceManager->all();
     }
@@ -277,8 +288,17 @@ final class PhaseWorld extends PluginBase{
         return $this->instanceManager->getNames();
     }
 
-    /** @return array<string, TemplateData> template name => template data */
+    /**
+     * The loaded templates. Do not close them, the plugin does that: {@link getTemplateNames()} is enough to list them.
+     *
+     * @return array<string, TemplateData> template name => template data
+     */
     public function getTemplates() : array{
         return $this->templates->all();
+    }
+
+    /** @return list<string> The names of the loaded templates, in lowercase */
+    public function getTemplateNames() : array{
+        return array_map(strval(...), array_keys($this->templates->all()));
     }
 }

@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld\event;
 
+use kim\present\phaseworld\instance\InstanceCloseReason;
 use pocketmine\event\Event;
 
 /**
@@ -37,8 +38,14 @@ final class PhaseWorldInstanceCloseEvent extends Event{
 
     public function __construct(
         private readonly string $instanceName,
-        private readonly string $templateName
+        private readonly string $templateName,
+        private readonly InstanceCloseReason $reason = InstanceCloseReason::EXTERNAL
     ){}
+
+    /** Why the instance was closed */
+    public function getReason() : InstanceCloseReason{
+        return $this->reason;
+    }
 
     /** The name of the instance, `template#id` */
     public function getInstanceName() : string{

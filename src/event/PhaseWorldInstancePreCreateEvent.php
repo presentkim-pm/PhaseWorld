@@ -31,11 +31,19 @@ use pocketmine\event\Cancellable;
 use pocketmine\event\CancellableTrait;
 use pocketmine\event\Event;
 
-/** Called before the directory and the world of a new instance are made, cancel it to refuse the instance */
+/** Called before the directory and the world of a new instance are made, when its name is chosen, cancel it to refuse the instance */
 final class PhaseWorldInstancePreCreateEvent extends Event implements Cancellable{
     use CancellableTrait;
 
-    public function __construct(private readonly string $templateName){}
+    public function __construct(
+        private readonly string $templateName,
+        private readonly string $instanceName = ""
+    ){}
+
+    /** The name the instance will get, `template#id` (empty if the event was made without it) */
+    public function getInstanceName() : string{
+        return $this->instanceName;
+    }
 
     /** The name of the template, in lowercase */
     public function getTemplateName() : string{
