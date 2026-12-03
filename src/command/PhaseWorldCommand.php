@@ -46,6 +46,7 @@ use kim\present\utils\playsound\FeedbackSounds;
 use kim\present\utils\playsound\PlaySound;
 use kim\present\utils\toast\Toast;
 use pocketmine\command\CommandSender;
+use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\form\FormValidationException;
 use pocketmine\permission\Permission;
 use pocketmine\permission\PermissionManager;
@@ -192,6 +193,10 @@ final class PhaseWorldCommand extends BaseCommand{
         }
     }
 
+    public function onPlayerQuit(PlayerQuitEvent $event) : void{
+        $this->createLimiter->forgetExpired($event->getPlayer()->getUniqueId()->toString(), microtime(true));
+    }
+
     /** Updates the template and instance names the clients complete, call it whenever one of them changes */
     public function syncNames() : void{
         $this->templateEnum->setAll($this->getTemplateValues());
@@ -308,6 +313,8 @@ final class PhaseWorldCommand extends BaseCommand{
                 $this->playSound($player, FeedbackSounds::success());
             }
         });
+        // $arrived is false when the player was moved somewhere else before the fade ended: nothing is said then, the
+        // other move has its own feedback
         if(!$started){
             $this->sendFailure($sender, "phaseworld.command.leave.failed");
         }

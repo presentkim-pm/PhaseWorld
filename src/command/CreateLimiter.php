@@ -97,6 +97,13 @@ final class CreateLimiter{
         }
     }
 
+    /** Forgets the wait of a player who left once it is over, so the list does not keep players that never come back */
+    public function forgetExpired(string $key, float $now) : void{
+        if(($this->until[$key] ?? 0.0) <= $now){
+            unset($this->until[$key]);
+        }
+    }
+
     /** Forgets a closed instance, whoever created it */
     public function forget(string $worldName) : void{
         foreach($this->owned as $key => $worlds){

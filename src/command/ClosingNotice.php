@@ -43,9 +43,13 @@ final class ClosingNotice{
     public static function keyFor(bool $disabling, bool $isCloser, \Closure $move) : ?string{
         // Nobody is told they were moved when they were not
         $moved = !$disabling && $move();
-        if($isCloser || !($disabling || $moved)){
+        if($isCloser){
             return null;
         }
-        return $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed";
+        if($disabling){
+            return "phaseworld.notice.closed.disable";
+        }
+        // A player who could not be moved is told the instance is closing, the server moves them while it unloads
+        return $moved ? "phaseworld.notice.closed" : "phaseworld.notice.closing";
     }
 }

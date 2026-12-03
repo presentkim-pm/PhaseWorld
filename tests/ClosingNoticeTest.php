@@ -14,7 +14,7 @@ final class ClosingNoticeTest extends TestCase{
     }
 
     public function testAPlayerWhoStaysIsNotToldTheyWereMoved() : void{
-        self::assertNull(ClosingNotice::keyFor(false, false, static fn() : bool => false));
+        self::assertSame("phaseworld.notice.closing", ClosingNotice::keyFor(false, false, static fn() : bool => false));
     }
 
     public function testTheCloserKnowsAlreadyButIsStillMoved() : void{
