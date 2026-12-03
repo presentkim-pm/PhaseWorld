@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.6.1 (2026-12-03)
+
+### 🔄 Changes
+- `empty-instance-timeout` has a lower limit: a value above `0` is raised to `join-fade-max-wait` + 5 seconds (at least
+  10) with a warning, and an instance that a player is moving into is not counted as empty.
+- `reload` opens only the templates whose `level.dat` (or folder) changed since they were opened, and only those are
+  reported as kept when they have open instances.
+- `/phaseworld list` tells how to move to an instance, and the create message is left out when a player moves in.
+- `PhaseWorld::getTemplates()` is deprecated in favor of `getTemplateNames()` and `getTemplate()`.
+
+### 🐛 Fixes
+- An instance is registered when its world loads and not when the provider is made, so a `WorldManager::loadWorld()`
+  that fails after the provider was made no longer leaves an instance behind that takes a slot of `max-instances`.
+- A failed `create` removes the instance from the completion list as well.
+- The phase provider only matches folders directly in `.phase_instance`.
+- The return point of a player is kept until the move out of an instance starts, and the "you were moved" notice is
+  not sent when there is no world to move to.
+- Listing every chunk of a template copies only the cached chunks, and a pending join holds the world name instead of
+  the world.
+- No empty-instance timer entries are kept when `empty-instance-timeout` is off.
+
+### 📝 Docs
+- The README documents the per-template chunk cache limit with a memory estimate, the limits of `join-fade-max-wait`,
+  the folders `reload` and the stale cleanup leave alone, and that a hook does not run for a forced unload that a plugin
+  cancelled.
+
+### 🧪 Tests
+- The instance manager is tested through a small `InstanceHost` interface: registering, removing, the unload hooks,
+  closing all instances, the empty timer and the deleting of folders.
+
 ## 2.6.0 (2026-12-03)
 
 ### ✨ New features
@@ -162,7 +192,7 @@ The plugin version for the original [pmmp/PocketMine-MP](https://github.com/pmmp
 ### ⚠️ Breaking changes
 - Targets [axolotl-pm/PocketMine-MP](https://github.com/axolotl-pm/PocketMine-MP) `5.51` (BedrockProtocol 64,
   Bedrock `1.26.60`) and **PHP 8.4+**.
-- Distributed as a phar from GitHub Releases instead of Poggit. `libasynform` 2.0 and `await-generator` are installed
+- Distributed as a phar from GitHub Releases. `libasynform` 2.0 and `await-generator` are installed
   with Composer and bundled into the phar.
 - The optional dependency on the RoMo `CommandCore` virion is removed (it is not published as a Composer package):
   `/phaseworld` is a plain PocketMine-MP command, so the client no longer auto-completes its sub commands and the
