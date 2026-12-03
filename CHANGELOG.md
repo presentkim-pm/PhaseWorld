@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.7.2 (2026-12-03)
+
+### 🐛 Fixes
+- A handler of `PhaseWorldInstancePreCreateEvent` that throws is logged and cancels the creation (`CANCELLED`), and one of
+  `PhaseWorldInstanceCreateEvent` that throws is logged without failing the creation.
+- `createInstanceOrThrow()` throws `LOAD_FAILED` while the plugin is not enabled.
+- The folder of an instance is never deleted while its world is still loaded.
+- A player who could not be moved out of a closing instance is told that it is closing.
+- A cancelled or replaced join lets go of its callback, and `isJoining()` no longer walks every pending join.
+- Chunks missing from a template are remembered up to 65536 when `template-cache-max-chunks` is `0`.
+- The finished wait of a player who left is dropped from the create limiter.
+- Korean: particles of `create.joinFailed` and `join.failed` follow the instance name.
+
+### ✨ New features
+- `addInstancePreCloseHook()` takes the owner plugin: the hook is skipped and dropped once the owner is disabled. Adding
+  the same closure again is ignored, and the method returns whether the hook was added.
+
+### 🔄 Changes
+- The world provider is given the template registry and the instance manager, so `registerInstance()` and
+  `onInstanceWorldClosed()` (both `@internal`) are gone from `PhaseWorld`.
+
+### 📝 Docs
+- The README splits "Joining" from "Sounds and hints", lists `/feedbacksound`, puts the deprecated methods last, and
+  describes the hook owner and the event handler exceptions.
+
+### 🧪 Tests
+- Tests for the event handler exceptions, the hook owner and duplicates, `create()` while disabled and `remove()` under a
+  loaded world.
+
 ## 2.7.1 (2026-12-03)
 
 ### 🐛 Fixes
