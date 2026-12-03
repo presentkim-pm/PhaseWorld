@@ -289,6 +289,16 @@ final class PhaseWorld extends PluginBase{
         return $this->instanceManager->getWorld($instanceName);
     }
 
+    /**
+     * Lets `empty-instance-timeout` close the instance once nobody is in it. /phaseworld create calls it, instances made
+     * with the API are never closed by the timer.
+     *
+     * @internal
+     */
+    public function closeInstanceWhenEmpty(string $instanceName) : void{
+        $this->instanceManager->closeWhenEmpty($instanceName);
+    }
+
     /** The name (`template#id`) of the instance the world is, null if the world is not an instance */
     public function getInstanceName(World $world) : ?string{
         return $this->instanceManager->getNameOf($world);

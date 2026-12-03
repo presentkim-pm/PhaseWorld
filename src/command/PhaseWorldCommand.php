@@ -490,6 +490,9 @@ final class PhaseWorldCommand extends BaseCommand{
             return;
         }
 
+        // Only the instances made with the command are closed by empty-instance-timeout
+        $this->plugin->closeInstanceWhenEmpty(basename($world->getFolderName()));
+
         if($sender instanceof Player){
             if($playerKey !== null){
                 $this->createLimiter->record($playerKey, $world->getFolderName(), microtime(true));

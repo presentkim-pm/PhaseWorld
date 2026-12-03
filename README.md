@@ -167,8 +167,8 @@ or set their volume, and the sounds follow it. The command is guarded by the per
 * `create-cooldown` (default `0.0`): seconds a player has to wait after `/phaseworld create` before they can create
   another instance, at most `3600`, `0` for no wait. A failed create does not start the wait, and only the command is
   limited.
-* `empty-instance-timeout` (default `0.0`): close an instance that has had no players for this many seconds, `0` to never
-  close one. An instance nobody joined counts from its creation, and one that a player is moving into does not count as
+* `empty-instance-timeout` (default `0.0`): close an instance made with `/phaseworld create` that has had no players for
+  this many seconds, `0` to never close one. Instances that other plugins make with the API are left to them. An instance nobody joined counts from its creation, and one that a player is moving into does not count as
   empty. A value above `0` is raised to `join-fade-max-wait` + 5 seconds (at least 10) with a warning; 30 seconds or
   more is a good choice.
 * `template-cache-max-chunks` (default `0`): the most chunks that **each template** keeps in memory, `0` for no limit.

@@ -5,6 +5,8 @@
 ### ⚠️ Breaking changes
 - The optional [CameraAPI](https://github.com/presentkim-pm/CameraAPI) plugin must be version `3.0` (`presentkim/cameraapi` `^3.0`);
   the join fade is sent as a `CameraFade` command.
+- `empty-instance-timeout` only closes the instances made with `/phaseworld create`. The instances other plugins make
+  with the API are never closed by the timer, they are left to those plugins.
 
 ## 2.8.0 (2026-12-03)
 

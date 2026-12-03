@@ -388,6 +388,7 @@ final class InstanceManagerTest extends TestCase{
         $manager = $this->createManager(30.0);
         $manager->start();
         $this->openInstance($manager, "lobby#1");
+        $manager->closeWhenEmpty("lobby#1");
 
         $this->host->tick = 599;
         $this->host->runRepeating();
@@ -405,6 +406,8 @@ final class InstanceManagerTest extends TestCase{
         $manager->setJoiningCheck(static fn(string $worldName) : bool => $worldName === ".phase_instance/lobby#1");
         $this->openInstance($manager, "lobby#1");
         $this->openInstance($manager, "lobby#2");
+        $manager->closeWhenEmpty("lobby#1");
+        $manager->closeWhenEmpty("lobby#2");
 
         $this->host->tick = 600;
         $this->host->runRepeating();
@@ -420,6 +423,18 @@ final class InstanceManagerTest extends TestCase{
         $this->host->tick = 1300;
         $this->host->runRepeating();
         self::assertSame(0, $manager->count());
+    }
+
+    public function testInstanceOfAnotherPluginIsNotClosedWhenEmpty() : void{
+        $manager = $this->createManager(30.0);
+        $manager->start();
+        $this->openInstance($manager, "lobby#1");
+
+        $this->host->tick = 6000;
+        $this->host->runRepeating();
+
+        self::assertSame(1, $manager->count());
+        self::assertSame([], $this->host->unloaded);
     }
 
     public function testNoTimerWithoutTheTimeout() : void{
@@ -591,6 +606,7 @@ final class InstanceManagerTest extends TestCase{
         $manager = $this->createManager(30.0);
         $manager->start();
         $this->openInstance($manager, "lobby#1");
+        $manager->closeWhenEmpty("lobby#1");
         $this->host->cancelUnloads = true;
 
         $this->host->tick = 600;

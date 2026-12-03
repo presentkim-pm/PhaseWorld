@@ -52,6 +52,9 @@ final class InstanceManager{
     /** Null when `empty-instance-timeout` is off, so nothing is counted for nothing */
     private ?EmptyTracker $emptyTracker = null;
 
+    /** @var array<string, true> world name => the instances that are closed when empty, the ones /phaseworld made */
+    private array $closedWhenEmpty = [];
+
     private InstanceDirectoryRemover $remover;
 
     /** @var array<string, InstanceCloseReason> world name => why the instance is being closed by this plugin */
@@ -239,8 +242,20 @@ final class InstanceManager{
             return;
         }
         $this->instances[$worldName] = InstanceName::normalizeTemplate($templateName);
-        $this->emptyTracker?->begin($worldName, $this->host->getTick());
         $this->changed();
+    }
+
+    /**
+     * Lets the timer of `empty-instance-timeout` close the instance once nobody is in it. Only the instances that
+     * /phaseworld made are given to it: the ones other plugins make are theirs to close. The count starts now.
+     */
+    public function closeWhenEmpty(string $instanceName) : void{
+        $worldName = PhaseWorld::PHASE_INSTANCE_DIR . basename($instanceName);
+        if($this->emptyTracker === null || !isset($this->instances[$worldName])){
+            return;
+        }
+        $this->closedWhenEmpty[$worldName] = true;
+        $this->emptyTracker->begin($worldName, $this->host->getTick());
     }
 
     /**
@@ -496,6 +511,9 @@ final class InstanceManager{
                 $this->remove(basename($worldName)); // its folder is a leftover now
                 continue;
             }
+            if(!isset($this->closedWhenEmpty[$worldName])){
+                continue;
+            }
             // A player on the way in (the join fade is still running) does not count as nobody
             $empty = count($world->getPlayers()) === 0 && !($this->isJoining !== null && ($this->isJoining)($worldName));
             if(!$tracker->isExpired($worldName, $empty, $now)){
@@ -517,7 +535,7 @@ final class InstanceManager{
     /** Forgets the instance and tells the listeners if there was one */
     private function forget(string $worldName) : void{
         $known = isset($this->instances[$worldName]);
-        unset($this->instances[$worldName], $this->closeReasons[$worldName]);
+        unset($this->instances[$worldName], $this->closeReasons[$worldName], $this->closedWhenEmpty[$worldName]);
         $this->emptyTracker?->forget($worldName);
         if($known){
             $this->changed();

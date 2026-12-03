@@ -30,7 +30,7 @@ max-instances-per-player: 0
 # Only the command is limited, the API and the console are not.
 create-cooldown: 0.0
 
-# Close an instance that has had no players for this long. [float: seconds, 0 or >= 10 (see below)] (default: 0.0, never close)
+# Close an instance made with /phaseworld create that has had no players for this long. Instances made by other plugins are left to them. [float: seconds, 0 or >= 10 (see below)] (default: 0.0, never close)
 # An instance that nobody joined counts from its creation, and one that a player is moving into does not count as empty.
 # A value above 0 is raised to join-fade-max-wait + 5 seconds (at least 10). 30 seconds or more is recommended.
 empty-instance-timeout: 0.0
