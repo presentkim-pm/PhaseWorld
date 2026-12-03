@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.7.1 (2026-12-03)
+
+### 🐛 Fixes
+- Enabling the plugin again no longer fails with "Alias already assigned": the `phase` provider is registered first and
+  only once.
+- `removeInstance()` closes a loaded instance like `closeInstance()` does instead of deleting the folder under an open
+  world, ignores names that are not instance names, and now returns whether something was removed.
+- When another plugin cancels the teleport of a join, `create` or `leave`, the fade is released at once and the player is
+  told. After `create` the instance stays open and the message says how to join it.
+- `max-instances-per-player` above `max-instances` is warned about on start, the instance a player created is dropped
+  from the limit when it closes, and the folder of a registered instance whose world is not loaded is deleted too.
+- Chunks that do not exist no longer take the slots of `template-cache-max-chunks`.
+- The create limits are checked before the template form opens. The `reload` message and the usage of `close` (now with
+  `[confirm]`) are in line between English and Korean.
+
+### ✨ New features
+- `removeInstancePreCloseHook()` removes a hook added with `addInstancePreCloseHook()`.
+
+### 🔄 Changes
+- `getTemplates()` is documented as `array<int|string, TemplateData>`, and the property used to copy the world data is
+  looked up once.
+
+### 📝 Docs
+- The README names `5.44` for the legacy branch, lists `cloneChunkData()` and the new methods, explains `first-use-hint`
+  and the copy cost on the main thread, and has the hook text in order.
+
+### 🧪 Tests
+- Tests for `removeInstance()`, the hook removal, the notice of a closing instance, the create limit check, missing
+  chunks and the provider registration.
+
 ## 2.7.0 (2026-12-03)
 
 ### ✨ New features

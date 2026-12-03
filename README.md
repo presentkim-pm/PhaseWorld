@@ -42,7 +42,7 @@
   which uses BedrockProtocol `64.0.2` (Bedrock `1.26.60`, protocol 2225).
 * PHP `8.4` or higher.
 * Optional: the [CameraAPI](https://github.com/presentkim-pm/CameraAPI) `2.0` plugin adds a fade effect when teleporting.
-* For the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) `5.42` or higher, use the
+* For the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) `5.44` or higher, use the
   [`legacy/pmmp-5.44`](https://github.com/presentkim-pm/PhaseWorld/tree/legacy/pmmp-5.44) branch.
 
 ## Downloads
@@ -126,8 +126,8 @@ When a player joins an instance, the camera fades out and stays dark until the c
 (`PlayerPostChunkSendEvent`), then the fade is released and the success sound plays (at once without CameraAPI). The
 template name and id are shown as a toast in the top right corner of the screen
 ([toast-utils](https://github.com/presentkim-pm/toast-utils) `1.0`; the action bar when the server does not require the
-toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message are used
-as before. If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
+toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message are shown
+instead. If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
 Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
 instance, an action bar hint tells how to leave and where to find the commands (shown once per player, with
 [play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). The sounds follow `/feedbacksound` of each
@@ -145,7 +145,9 @@ player, when `player-feedback-toggle` is on.
 * `feedback-sound` (default `true`): play the feedback sounds. `false` turns them all off.
 * `player-feedback-toggle` (default `false`): register `/feedbacksound`, so that each player can turn the sounds off or
   lower them. The command is shared with the other plugins that use play-sound-utils.
-* `first-use-hint` (default `true`): show the action bar hint the first time a player joins an instance.
+* `first-use-hint` (default `true`): show the action bar hint the first time a player joins an instance. This is a switch
+  for the operator, not a setting of each player, so it is on by default: the hint is shown once per player and then
+  never again.
 * `max-instances` (default `0`): the most instances open at once, `0` for no limit. Over it, creating an instance fails.
   Every registered instance counts, also one that another plugin loaded with `WorldManager::loadWorld()`.
 * `max-instances-per-player` (default `0`): the most open instances that one player can have made with
@@ -233,14 +235,15 @@ $plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such ins
 $world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 ```
 
-To tell the players or move them away before the world is unloaded, add a hook. It runs when an instance is about to be
-unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or another plugin),
-after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world. The unload goes
-on after the hook, so what you tell the players is true. If a plugin unloads a world by force and cancels the event on
-its own, the hook does not run, because nobody can tell that from a cancelled unload:
-
 When an instance is closed with the command or `closeInstance()`, the hook of the plugin moves the players back to where
 they were before and tells them. When another plugin unloads it, PocketMine moves the players to the default world.
+
+To tell the players or move them away before the world is unloaded, add a hook of your own. It runs when an instance is
+about to be unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or
+another plugin), after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world.
+The unload goes on after the hook, so what you tell the players is true. If a plugin unloads a world by force and
+cancels the event on its own, the hook does not run, because nobody can tell that from a cancelled unload. Remove the
+hook with `removeInstancePreCloseHook()` (the same closure object) when your plugin is disabled.
 
 ```php
 use kim\present\phaseworld\instance\InstanceCloseReason;
@@ -257,6 +260,7 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 |---|---|
 | `getTemplate(string $name)` | The `TemplateData` of a template, or `null` |
 | `getTemplates()` | Deprecated: use `getTemplateNames()` and `getTemplate()` |
+| `PhaseWorld::cloneChunkData(ChunkData $source)` | Deprecated: use `TemplateData::cloneChunk()` |
 | `getTemplateNames()` | The names of the loaded templates |
 | `getInstances()` | Every instance, world name (with `.phase_instance/`) => template name |
 | `getInstanceNames()` | The names (`template#id`, no prefix) of every instance |
@@ -265,13 +269,14 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | `createInstance(string $template)` | The world name, or `null` |
 | `createInstanceOrThrow(string $template)` | The `World`, or throws `InstanceCreateException` (prefer it: it tells why it failed) |
 | `closeInstance(string $name[, InstanceCloseReason $reason])` | `true` if it was closed |
-| `removeInstance(string $name)` | Forgets the instance and deletes its folder, without unloading the world |
+| `removeInstance(string $name)` | `true` if it was removed. A loaded instance is closed like `closeInstance()` does; only the leftovers of one without a world are deleted. A name that is not `template#id` of a made instance is ignored |
 | `reloadTemplates([bool $force])` | A `ReloadResult` (loaded, refreshed, removed, keptInUse, skipped); `$force` opens every template without instances again |
 | `loadTemplate(string $name, string $path)` | `true` if it was loaded |
 | `loadTemplatesFromDirectory(string $dir)` | The number of the folders of the directory that were newly loaded as templates |
 | `getPhaseConfig()` | The `PhaseWorldConfig` with the values of `config.yml` |
 | `isToastEnabled()` | Whether `toast` is on in the config |
 | `addInstancePreCloseHook(\Closure $hook)` | Nothing |
+| `removeInstancePreCloseHook(\Closure $hook)` | `true` if the hook was added |
 
 ### Events
 
@@ -319,7 +324,8 @@ out of it, or it may load, save or teleport into an instance that PhaseWorld is 
   `template-cache-max-chunks` to put an upper limit on each template, at the cost of reading the dropped chunks from
   the disk again. That limit is only for the template cache: an instance keeps its own copy of every chunk it read, so
   the total is about the template caches plus the number of instances times the chunks one instance read. Estimate it
-  with `max-instances`.
+  with `max-instances`. Every chunk an instance loads is copied on the main thread, which costs time in proportion to
+  the chunk's size.
 * **Reload Detection**: `reload` compares the modification time, size and number of the files in the template folder
   (`level.dat`, `db/`, `region/`). A change that leaves them as they are is only seen with `reload force`.
 
