@@ -63,16 +63,20 @@ final class PhaseWorld extends PluginBase{
 
     private ?PhaseWorldCommand $command = null;
 
+    private PhaseWorldConfig $config;
+
     /** Whether the arrival in an instance is shown as a toast (the `toast` key of the config) */
     private bool $toast = false;
 
     protected function onLoad() : void{
         self::setInstance($this);
+        $this->config = new PhaseWorldConfig();
     }
 
     protected function onEnable() : void{
         $this->saveDefaultConfig();
         $config = PhaseWorldConfig::fromConfig($this->getConfig(), $this->getLogger());
+        $this->config = $config;
         $this->toast = $config->toast;
         if($this->toast){
             ToastUtils::register($this);
@@ -319,7 +323,8 @@ final class PhaseWorld extends PluginBase{
             $provider,
             clone $provider->getWorldData(),
             $provider->getWorldMinY(),
-            $provider->getWorldMaxY()
+            $provider->getWorldMaxY(),
+            $this->config->templateCacheMaxChunks
         );
         $this->command?->syncNames();
 

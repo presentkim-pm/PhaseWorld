@@ -93,4 +93,55 @@ final class TemplateDataTest extends TestCase{
 
         self::assertSame(1, $template->calculateChunkCount());
     }
+
+    public function testLeastRecentlyUsedChunkIsDroppedOverTheLimit() : void{
+        $loads = 0;
+        $provider = $this->createProvider([
+            0 => $this->createChunkData(),
+            1 => $this->createChunkData(),
+            2 => $this->createChunkData()
+        ], $loads);
+        BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
+        $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256, 2);
+
+        $template->getChunk(0, 0);
+        $template->getChunk(1, 0);
+        $template->getChunk(0, 0); // chunk 0 is now more recent than chunk 1
+        $template->getChunk(2, 0); // drops chunk 1
+        self::assertSame(3, $loads);
+        self::assertSame(2, $template->getCachedChunkCount());
+
+        $template->getChunk(0, 0);
+        self::assertSame(3, $loads);
+        $template->getChunk(1, 0);
+        self::assertSame(4, $loads);
+    }
+
+    public function testNoLimitKeepsEveryChunk() : void{
+        $loads = 0;
+        $provider = $this->createProvider([0 => $this->createChunkData()], $loads);
+        BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
+        $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256);
+
+        for($x = 0; $x < 50; ++$x){
+            $template->getChunk($x, 0);
+        }
+        self::assertSame(50, $template->getCachedChunkCount());
+    }
+
+    public function testUsingAClosedTemplateThrows() : void{
+        $loads = 0;
+        $provider = $this->createProvider([0 => $this->createChunkData()], $loads);
+        BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
+        $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256);
+        $template->getChunk(0, 0);
+
+        $template->close();
+        $template->close();
+        self::assertTrue($template->isClosed());
+        self::assertSame(0, $template->getCachedChunkCount());
+
+        $this->expectException(\LogicException::class);
+        $template->getChunk(0, 0);
+    }
 }
