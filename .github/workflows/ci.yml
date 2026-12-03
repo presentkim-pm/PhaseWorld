@@ -18,13 +18,21 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: phar, tokenizer, zlib
+          extensions: phar, tokenizer, zlib, yaml
           ini-values: phar.readonly=0
           coverage: none
           tools: composer:v2
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --ignore-platform-req='ext-*'
+
+      - name: Static analysis
+        run: |
+          if [ -f phpstan.neon.dist ] || [ -f phpstan.neon ]; then
+            composer analyse
+          else
+            echo "No phpstan.neon.dist, skipping static analysis"
+          fi
 
       - name: Run tests
         run: |
