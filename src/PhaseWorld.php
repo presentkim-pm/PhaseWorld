@@ -35,6 +35,7 @@ use kim\present\phaseworld\config\PhaseWorldConfig;
 use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
+use kim\present\phaseworld\world\InstanceName;
 use kim\present\phaseworld\world\PhaseProviderEntry;
 use kim\present\phaseworld\world\PhaseWorldProvider;
 use kim\present\utils\playsound\FeedbackPreferences;
@@ -143,7 +144,7 @@ final class PhaseWorld extends PluginBase{
         foreach(array_diff($files, ['.', '..']) as $file){
             $path = $dir . $file;
             if(is_dir($path)){
-                if(isset($this->worldTemplates[strtolower($file)])){
+                if(isset($this->worldTemplates[InstanceName::normalizeTemplate($file)])){
                     continue; // already loaded (e.g. on /phaseworld reload)
                 }
                 $this->getLogger()->info("Auto-loading template: $file");
@@ -177,7 +178,12 @@ final class PhaseWorld extends PluginBase{
     }
 
     public function createInstance(string $templateName) : ?string{
-        $instanceId = $templateName . "#" . bin2hex(random_bytes(6));
+        $templateName = InstanceName::normalizeTemplate($templateName);
+        if($this->getTemplate($templateName) === null){
+            return null; // checked before the instance directory is made, so nothing is left behind
+        }
+
+        $instanceId = InstanceName::generate($templateName);
         $worldName = self::PHASE_INSTANCE_DIR . $instanceId;
         $instancePath = $this->getServer()->getDataPath() . "worlds/" . $worldName;
 
@@ -276,11 +282,18 @@ final class PhaseWorld extends PluginBase{
     }
 
     public function getTemplate(string $name) : ?TemplateData{
-        return $this->worldTemplates[$name] ?? null;
+        return $this->worldTemplates[InstanceName::normalizeTemplate($name)] ?? null;
     }
 
     public function loadTemplate(string $name, string $path) : bool{
-        $name = strtolower($name);
+        $name = InstanceName::normalizeTemplate($name);
+        if(!InstanceName::isValidTemplateName($name)){
+            $this->getLogger()->warning(
+                "Template folder '$name' is not loaded: a template name cannot be empty or contain '"
+                . InstanceName::SEPARATOR . "', because an instance is named 'template" . InstanceName::SEPARATOR . "id'. Rename the folder."
+            );
+            return false;
+        }
         if(isset($this->worldTemplates[$name])){
             return false;
         }

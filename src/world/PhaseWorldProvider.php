@@ -46,11 +46,10 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         private readonly string $path,
         private readonly PhaseWorld $plugin
     ){
-        $parts = explode("#", basename($path));
-        if(count($parts) !== 2){
+        $templateName = InstanceName::getTemplateName($path);
+        if($templateName === null){
             throw new \RuntimeException("Invalid PhaseWorld path format: $path");
         }
-        $templateName = $parts[0];
 
         $this->template = $this->plugin->getTemplate($templateName);
         if($this->template === null){

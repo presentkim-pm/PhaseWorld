@@ -43,12 +43,8 @@ final class PhaseProviderEntry extends WorldProviderManagerEntry{
             }
             
             // Check name pattern: template#id
-            $parts = explode("#", basename($path));
-            if(count($parts) !== 2){
-                return false;
-            }
-            
-            return $plugin->getTemplate($parts[0]) !== null;
+            $templateName = InstanceName::getTemplateName($path);
+            return $templateName !== null && $plugin->getTemplate($templateName) !== null;
         });
     }
 
