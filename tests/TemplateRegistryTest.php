@@ -1,0 +1,210 @@
+<?php
+
+declare(strict_types=1);
+
+namespace kim\present\phaseworld\tests;
+
+use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
+use kim\present\phaseworld\template\TemplateRegistry;
+use PHPUnit\Framework\TestCase;
+use pocketmine\world\format\io\data\BedrockWorldData;
+use pocketmine\world\format\io\LoadedChunkData;
+use pocketmine\world\format\io\WorldProvider;
+use pocketmine\world\format\io\WorldProviderManager;
+use pocketmine\world\format\io\WorldProviderManagerEntry;
+use pocketmine\world\WorldCreationOptions;
+
+final class TemplateRegistryTest extends TestCase{
+
+    private string $dir;
+    private int $opened = 0;
+    private int $closed = 0;
+    private int $changes = 0;
+
+    /** @var list<string> */
+    private array $warnings = [];
+
+    protected function setUp() : void{
+        $this->dir = sys_get_temp_dir() . "/phaseworld-registry-" . bin2hex(random_bytes(6));
+        mkdir($this->dir);
+        $this->opened = $this->closed = $this->changes = 0;
+        $this->warnings = [];
+    }
+
+    protected function tearDown() : void{
+        foreach(glob($this->dir . "/*/*") ?: [] as $file){
+            unlink($file);
+        }
+        foreach(glob($this->dir . "/*") ?: [] as $folder){
+            rmdir($folder);
+        }
+        rmdir($this->dir);
+    }
+
+    private function makeWorld(string $folder) : void{
+        mkdir($this->dir . "/" . $folder);
+        BedrockWorldData::generate($this->dir . "/" . $folder, $folder, new WorldCreationOptions());
+    }
+
+    private function createRegistry() : TemplateRegistry{
+        $test = $this;
+        $entry = new class($test) extends WorldProviderManagerEntry{
+            public function __construct(private readonly TemplateRegistryTest $test){
+                parent::__construct(static fn(string $path) : bool => is_file($path . "/level.dat"));
+            }
+
+            public function fromPath(string $path, \Logger $logger) : WorldProvider{
+                $this->test->onOpened();
+                $test = $this->test;
+                return new class($path, $test) implements WorldProvider{
+                    public function __construct(private readonly string $path, private readonly TemplateRegistryTest $test){}
+
+                    public function getPath() : string{ return $this->path; }
+
+                    public function getWorldMinY() : int{ return 0; }
+
+                    public function getWorldMaxY() : int{ return 256; }
+
+                    public function loadChunk(int $chunkX, int $chunkZ) : ?LoadedChunkData{ return null; }
+
+                    public function doGarbageCollection() : void{}
+
+                    public function getWorldData() : \pocketmine\world\format\io\WorldData{
+                        return new BedrockWorldData($this->path . "/level.dat");
+                    }
+
+                    public function close() : void{ $this->test->onClosed(); }
+
+                    public function getAllChunks(bool $skipCorrupted = false, ?\Logger $logger = null) : \Generator{
+                        yield from [];
+                    }
+
+                    public function calculateChunkCount() : int{ return 0; }
+                };
+            }
+        };
+        $providers = new WorldProviderManager();
+        $providers->addProvider($entry, "fake");
+
+        $warnings = &$this->warnings;
+        $logger = new class($warnings) implements \Logger{
+            /** @param list<string> $warnings */
+            public function __construct(private array &$warnings){}
+
+            public function emergency($message){}
+
+            public function alert($message){}
+
+            public function critical($message){}
+
+            public function error($message){}
+
+            public function warning($message){ $this->warnings[] = (string) $message; }
+
+            public function notice($message){}
+
+            public function info($message){}
+
+            public function debug($message){}
+
+            public function log($level, $message){}
+
+            public function logException(\Throwable $e, $trace = null){}
+        };
+        return new TemplateRegistry($logger, $providers, 0, function() : void{ ++$this->changes; });
+    }
+
+    public function onOpened() : void{ ++$this->opened; }
+
+    public function onClosed() : void{ ++$this->closed; }
+
+    public function testLoadNewLoadsFoldersOnce() : void{
+        $this->makeWorld("Lobby");
+        $this->makeWorld("arena");
+        $registry = $this->createRegistry();
+
+        self::assertSame(2, $registry->loadNew($this->dir));
+        self::assertSame(0, $registry->loadNew($this->dir));
+        self::assertEqualsCanonicalizing(["arena", "lobby"], array_keys($registry->all()));
+        self::assertNotNull($registry->get("LOBBY"));
+        self::assertSame(2, $this->changes);
+    }
+
+    public function testFolderNameWithSeparatorIsRefused() : void{
+        $this->makeWorld("sky#2");
+        $registry = $this->createRegistry();
+
+        self::assertSame(0, $registry->loadNew($this->dir));
+        self::assertSame([], $registry->all());
+        self::assertCount(1, $this->warnings);
+        self::assertStringContainsString("#", $this->warnings[0]);
+    }
+
+    public function testReloadLoadsRefreshesAndRemoves() : void{
+        $this->makeWorld("lobby");
+        $this->makeWorld("old");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+        $oldLobby = $registry->get("lobby");
+        self::assertNotNull($oldLobby);
+
+        $this->makeWorld("new");
+        AsyncDirectoryDeleteTask::deleteDirectory($this->dir . "/old");
+        $result = $registry->reload($this->dir, static fn(string $name) : bool => false);
+
+        self::assertSame(["new"], $result->loaded);
+        self::assertSame(["lobby"], $result->refreshed);
+        self::assertSame(["old"], $result->removed);
+        self::assertSame([], $result->keptInUse);
+        self::assertSame([], $result->skipped);
+        self::assertTrue($result->hasChanges());
+        self::assertSame(["lobby", "new"], array_keys($registry->all()));
+        self::assertTrue($oldLobby->isClosed());
+        self::assertNotSame($oldLobby, $registry->get("lobby"));
+    }
+
+    public function testReloadKeepsTemplatesInUse() : void{
+        $this->makeWorld("lobby");
+        $this->makeWorld("old");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+        $lobby = $registry->get("lobby");
+        $old = $registry->get("old");
+        AsyncDirectoryDeleteTask::deleteDirectory($this->dir . "/old");
+
+        $result = $registry->reload($this->dir, static fn(string $name) : bool => true);
+
+        self::assertEqualsCanonicalizing(["lobby", "old"], $result->keptInUse);
+        self::assertSame([], $result->refreshed);
+        self::assertSame([], $result->removed);
+        self::assertFalse($result->hasChanges());
+        self::assertSame($lobby, $registry->get("lobby"));
+        self::assertSame($old, $registry->get("old"));
+        self::assertFalse($old?->isClosed());
+    }
+
+    public function testReloadWarnsAboutFoldersThatDifferOnlyInCase() : void{
+        $this->makeWorld("Lobby");
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+
+        $result = $registry->reload($this->dir, static fn(string $name) : bool => false);
+
+        self::assertSame(["lobby"], $result->loaded);
+        self::assertSame(["lobby"], $result->skipped); // "Lobby" sorts first, so "lobby" is the ignored duplicate
+        self::assertCount(1, $this->warnings);
+        self::assertSame(1, $this->opened);
+    }
+
+    public function testCloseAllClosesEveryTemplate() : void{
+        $this->makeWorld("a");
+        $this->makeWorld("b");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+
+        $registry->closeAll();
+
+        self::assertSame(2, $this->closed);
+        self::assertSame([], $registry->all());
+    }
+}

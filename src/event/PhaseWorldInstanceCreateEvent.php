@@ -44,4 +44,9 @@ final class PhaseWorldInstanceCreateEvent extends Event{
     public function getTemplateName() : string{
         return $this->templateName;
     }
+
+    /** The name of the instance, `template#id` */
+    public function getInstanceName() : string{
+        return basename($this->world->getFolderName());
+    }
 }

@@ -33,11 +33,12 @@ use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\command\PhaseWorldCommand;
 use kim\present\phaseworld\config\PhaseWorldConfig;
 use kim\present\phaseworld\data\TemplateData;
-use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
-use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
-use kim\present\phaseworld\world\InstanceName;
+use kim\present\phaseworld\instance\InstanceCloseReason;
+use kim\present\phaseworld\instance\InstanceCreateException;
+use kim\present\phaseworld\instance\InstanceManager;
+use kim\present\phaseworld\template\ReloadResult;
+use kim\present\phaseworld\template\TemplateRegistry;
 use kim\present\phaseworld\world\PhaseProviderEntry;
-use kim\present\phaseworld\world\PhaseWorldProvider;
 use kim\present\utils\playsound\FeedbackPreferences;
 use kim\present\utils\playsound\FirstUseHints;
 use kim\present\utils\toast\ToastUtils;
@@ -55,33 +56,42 @@ final class PhaseWorld extends PluginBase{
 
     public const PHASE_INSTANCE_DIR = ".phase_instance/";
 
-    /** @var array<string, TemplateData> template name => template data */
-    private array $worldTemplates = [];
-
-    /** @var array<string, string> world name (with the instance directory prefix) => template name */
-    private array $instances = [];
-
-    /** @var array<string, true> directory => true, the instance directories that are being deleted */
-    private array $deleting = [];
+    private PhaseWorldConfig $config;
+    private TemplateRegistry $templates;
+    private InstanceManager $instanceManager;
 
     private ?PhaseWorldCommand $command = null;
 
-    private PhaseWorldConfig $config;
-
-    /** Whether the arrival in an instance is shown as a toast (the `toast` key of the config) */
-    private bool $toast = false;
-
     protected function onLoad() : void{
         self::setInstance($this);
-        $this->config = new PhaseWorldConfig();
+
+        // Read here and not in onEnable(), so that the API works as soon as the plugin is loaded
+        $this->saveDefaultConfig();
+        $this->config = PhaseWorldConfig::fromConfig($this->getConfig(), $this->getLogger());
+
+        $syncNames = function() : void{
+            $this->command?->syncNames();
+        };
+        $this->templates = new TemplateRegistry(
+            $this->getLogger(),
+            $this->getServer()->getWorldManager()->getProviderManager(),
+            $this->config->templateCacheMaxChunks,
+            $syncNames
+        );
+        $this->instanceManager = new InstanceManager($this, $this->templates, $this->config);
+        $this->instanceManager->setChangeListener($syncNames);
     }
 
     protected function onEnable() : void{
-        $this->saveDefaultConfig();
-        $config = PhaseWorldConfig::fromConfig($this->getConfig(), $this->getLogger());
-        $this->config = $config;
-        $this->toast = $config->toast;
-        if($this->toast){
+        // Setup template directory
+        $templateDir = $this->getDataFolder() . "templates/";
+        if(!is_dir($templateDir) && !@mkdir($templateDir, 0777, true) && !is_dir($templateDir)){
+            $this->getLogger()->critical("Could not make the template directory '$templateDir', disabling the plugin");
+            $this->getServer()->getPluginManager()->disablePlugin($this);
+            return;
+        }
+
+        if($this->config->toast){
             ToastUtils::register($this);
         }
 
@@ -89,25 +99,20 @@ final class PhaseWorld extends PluginBase{
              ->addProvider(new PhaseProviderEntry($this), "phase");
         $this->getLogger()->debug("Registered 'phase' world provider.");
 
-        // Setup template directory
-        $templateDir = $this->getDataFolder() . "templates/";
-        if(!is_dir($templateDir)){
-            mkdir($templateDir, 0777, true);
-        }
-
         // Delay loading to ensure all custom block plugins are loaded
         $this->getScheduler()->scheduleDelayedTask(new ClosureTask(
             function() use ($templateDir) : void{
                 // Auto-load templates
-                $this->loadTemplatesFromDirectory($templateDir);
+                $this->templates->loadNew($templateDir);
 
                 // Cleanup stale phase instances
-                $this->cleanupStaleInstances();
+                $this->instanceManager->cleanupStale();
             }
         ), 1);
+        $this->instanceManager->start();
 
         CompletionRegistry::getInstance()->activate($this);
-        $joinFadeTracker = new JoinFadeTracker($this, $config->joinFadeMaxWait);
+        $joinFadeTracker = new JoinFadeTracker($this, $this->config->joinFadeMaxWait);
         $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
         $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
@@ -117,23 +122,18 @@ final class PhaseWorld extends PluginBase{
     protected function onDisable() : void{
         // Instance worlds read their chunks from the templates, so they are unloaded before the templates are closed.
         // The plugin is already disabled here, so removeInstance() deletes their folders right away.
-        $worldManager = $this->getServer()->getWorldManager();
-        foreach($worldManager->getWorlds() as $world){
-            if($world->getProvider() instanceof PhaseWorldProvider){
-                try{
-                    $worldManager->unloadWorld($world, true);
-                }catch(\InvalidArgumentException $e){
-                    $this->getLogger()->warning(
-                        "Could not unload instance '{$world->getFolderName()}': {$e->getMessage()}"
-                    );
-                }
-            }
+        try{
+            $this->instanceManager->closeAll(InstanceCloseReason::PLUGIN_DISABLE);
+        }catch(\Throwable $e){
+            $this->getLogger()->logException($e);
+        }finally{
+            $this->templates->closeAll();
         }
+    }
 
-        foreach($this->worldTemplates as $template){
-            $template->close();
-        }
-        $this->worldTemplates = [];
+    /** The values of config.yml, with the wrong ones already replaced by the defaults */
+    public function getPhaseConfig() : PhaseWorldConfig{
+        return $this->config;
     }
 
     /**
@@ -142,91 +142,43 @@ final class PhaseWorld extends PluginBase{
      * @return int The number of newly loaded templates
      */
     public function loadTemplatesFromDirectory(string $dir) : int{
-        $files = scandir($dir);
-        if($files === false){
-            return 0;
-        }
-
-        $loaded = 0;
-        foreach(array_diff($files, ['.', '..']) as $file){
-            $path = $dir . $file;
-            if(is_dir($path)){
-                if(isset($this->worldTemplates[InstanceName::normalizeTemplate($file)])){
-                    continue; // already loaded (e.g. on /phaseworld reload)
-                }
-                $this->getLogger()->info("Auto-loading template: $file");
-                if($this->loadTemplate($file, $path)){
-                    $this->getLogger()->info("Loaded template: $file");
-                    ++$loaded;
-                }else{
-                    $this->getLogger()->warning("Failed to load template: $file");
-                }
-            }
-        }
-        return $loaded;
+        return $this->templates->loadNew($dir);
     }
 
-    private function cleanupStaleInstances() : void{
-        $phaseBaseDir = $this->getServer()->getDataPath() . "worlds/" . self::PHASE_INSTANCE_DIR;
-        if(!is_dir($phaseBaseDir)){
-            return;
-        }
-
-        $files = scandir($phaseBaseDir);
-        if($files === false){
-            return;
-        }
-
-        foreach(array_diff($files, ['.', '..']) as $file){
-            if(!is_dir($phaseBaseDir . $file)){
-                continue;
-            }
-            // Only the folders this plugin makes, a folder of anyone else in there is left alone
-            if(!InstanceName::isGenerated($file)){
-                $this->getLogger()->debug("Skipped '$file' in the instance directory: not an instance folder name");
-                continue;
-            }
-            if(isset($this->instances[self::PHASE_INSTANCE_DIR . $file])){
-                continue; // a live instance, e.g. one that was created before the delayed cleanup ran
-            }
-            $this->removeInstance($file);
-        }
+    /**
+     * Brings the templates in line with the `templates` folder: loads the new folders, opens the templates again that
+     * have no open instances, and removes the ones whose folder is gone. Templates with open instances are kept as
+     * they are until the instances are closed.
+     */
+    public function reloadTemplates() : ReloadResult{
+        return $this->templates->reload(
+            $this->getDataFolder() . "templates/",
+            $this->instanceManager->isTemplateInUse(...)
+        );
     }
 
+    /**
+     * Creates an instance of the template and returns the name of its world, null if it could not be created.
+     * The reason is only logged for debugging, {@link createInstanceOrThrow()} tells it.
+     *
+     * @return string|null The world name, with the {@link PHASE_INSTANCE_DIR} prefix
+     */
     public function createInstance(string $templateName) : ?string{
-        $templateName = InstanceName::normalizeTemplate($templateName);
-        if($this->getTemplate($templateName) === null){
-            return null; // checked before the instance directory is made, so nothing is left behind
-        }
-
-        $instanceId = InstanceName::generate($templateName);
-        $worldName = self::PHASE_INSTANCE_DIR . $instanceId;
-        $instancePath = $this->getServer()->getDataPath() . "worlds/" . $worldName;
-
-        if(!is_dir(dirname($instancePath))){
-            mkdir(dirname($instancePath), 0777, true);
-        }
-
-        if(!mkdir($instancePath)){
+        try{
+            return $this->createInstanceOrThrow($templateName)->getFolderName();
+        }catch(InstanceCreateException $e){
+            $this->getLogger()->debug($e->getMessage());
             return null;
         }
+    }
 
-        if(!$this->getServer()->getWorldManager()->loadWorld($worldName)){
-            $this->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask($instancePath));
-            return null;
-        }
-
-        $this->instances[$worldName] = $templateName;
-        $this->command?->syncNames();
-
-        $world = $this->getServer()->getWorldManager()->getWorldByName($worldName);
-        // The instance is never written to the disk, so the autosave has nothing to do but to serialize the entities
-        $world?->setAutoSave(false);
-        if($world !== null){
-            (new PhaseWorldInstanceCreateEvent($world, $templateName))->call();
-        }
-
-        return $worldName;
+    /**
+     * Creates an instance of the template. The template name is not case-sensitive.
+     *
+     * @throws InstanceCreateException if it could not be created, {@link InstanceCreateException::getReason()} tells why
+     */
+    public function createInstanceOrThrow(string $templateName) : World{
+        return $this->instanceManager->create($templateName);
     }
 
     /**
@@ -236,45 +188,7 @@ final class PhaseWorld extends PluginBase{
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
      */
     public function removeInstance(string $instanceName) : void{
-        $instanceName = basename($instanceName);
-        unset($this->instances[self::PHASE_INSTANCE_DIR . $instanceName]);
-        if($this->isEnabled()){
-            $this->command?->syncNames();
-        }
-
-        $worldDir = $this->getServer()->getDataPath() . "worlds/" . self::PHASE_INSTANCE_DIR . $instanceName;
-        if(!is_dir($worldDir)){
-            return;
-        }
-
-        if(isset($this->deleting[$worldDir])){
-            return; // already being deleted
-        }
-
-        if($this->isEnabled()){
-            $this->deleting[$worldDir] = true;
-            $this->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask(
-                $worldDir,
-                function(array $failed) use ($worldDir, $instanceName) : void{
-                    unset($this->deleting[$worldDir]);
-                    $this->warnDeleteFailures($instanceName, $failed);
-                }
-            ));
-        }else{
-            // While the server is shutting down the async pool may not run the task anymore
-            $this->warnDeleteFailures($instanceName, AsyncDirectoryDeleteTask::deleteDirectory($worldDir));
-        }
-    }
-
-    /** @param list<string> $failed */
-    private function warnDeleteFailures(string $instanceName, array $failed) : void{
-        if(count($failed) === 0){
-            return;
-        }
-        $this->getLogger()->warning(
-            "Could not delete " . count($failed) . " file(s) of the instance '$instanceName', "
-            . "delete the folder by hand: " . implode(", ", array_slice($failed, 0, 3)) . (count($failed) > 3 ? ", ..." : "")
-        );
+        $this->instanceManager->remove($instanceName);
     }
 
     /**
@@ -285,9 +199,18 @@ final class PhaseWorld extends PluginBase{
      *
      * @return bool false if there is no such instance or a plugin cancelled the unload
      */
-    public function closeInstance(string $instanceName) : bool{
-        $world = $this->getInstanceWorld($instanceName);
-        return $world !== null && $this->getServer()->getWorldManager()->unloadWorld($world);
+    public function closeInstance(string $instanceName, InstanceCloseReason $reason = InstanceCloseReason::API) : bool{
+        return $this->instanceManager->close($instanceName, $reason);
+    }
+
+    /**
+     * Adds a hook that runs right before an instance is unloaded by closeInstance(), by the timer of
+     * `empty-instance-timeout` and when the plugin is disabled. The players are still in the world then.
+     *
+     * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
+     */
+    public function addInstancePreCloseHook(\Closure $hook) : void{
+        $this->instanceManager->addPreCloseHook($hook);
     }
 
     /**
@@ -295,15 +218,16 @@ final class PhaseWorld extends PluginBase{
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
      */
     public function getInstanceWorld(string $instanceName) : ?World{
-        $worldName = self::PHASE_INSTANCE_DIR . basename($instanceName);
-        if(!isset($this->instances[$worldName])){
-            return null;
-        }
-        return $this->getServer()->getWorldManager()->getWorldByName($worldName);
+        return $this->instanceManager->getWorld($instanceName);
+    }
+
+    /** The name (`template#id`) of the instance the world is, null if the world is not an instance */
+    public function getInstanceName(World $world) : ?string{
+        return $this->instanceManager->getNameOf($world);
     }
 
     public function isToastEnabled() : bool{
-        return $this->toast;
+        return $this->config->toast;
     }
 
     /** Shows the action bar hint only the first time the player sees it, in every plugin */
@@ -319,50 +243,13 @@ final class PhaseWorld extends PluginBase{
         $player->sendActionBarMessage($this->translate($messageKey, [], $player));
     }
 
+    /** @param string $name The template name, not case-sensitive */
     public function getTemplate(string $name) : ?TemplateData{
-        return $this->worldTemplates[InstanceName::normalizeTemplate($name)] ?? null;
+        return $this->templates->get($name);
     }
 
     public function loadTemplate(string $name, string $path) : bool{
-        $name = InstanceName::normalizeTemplate($name);
-        if(!InstanceName::isValidTemplateName($name)){
-            $this->getLogger()->warning(
-                "Template folder '$name' is not loaded: a template name cannot be empty or contain '"
-                . InstanceName::SEPARATOR . "', because an instance is named 'template" . InstanceName::SEPARATOR . "id'. Rename the folder."
-            );
-            return false;
-        }
-        if(isset($this->worldTemplates[$name])){
-            return false;
-        }
-
-        $matching = $this->getServer()->getWorldManager()->getProviderManager()->getMatchingProviders($path);
-        if(count($matching) === 0){
-            $this->getLogger()->error("No suitable provider found for template path: $path");
-            return false;
-        }
-
-        $entry = reset($matching);
-
-        try{
-            $provider = $entry->fromPath($path, $this->getLogger());
-        }catch(\Throwable $e){
-            $this->getLogger()->error("Failed to open template provider: " . $e->getMessage());
-            return false;
-        }
-
-        $this->getLogger()->info("Opened template '$name' from '$path'. (Lazy Loading)");
-
-        $this->worldTemplates[$name] = new TemplateData(
-            $provider,
-            clone $provider->getWorldData(),
-            $provider->getWorldMinY(),
-            $provider->getWorldMaxY(),
-            $this->config->templateCacheMaxChunks
-        );
-        $this->command?->syncNames();
-
-        return true;
+        return $this->templates->load($name, $path);
     }
 
     public static function cloneChunkData(ChunkData $source) : ChunkData{
@@ -376,16 +263,16 @@ final class PhaseWorld extends PluginBase{
 
     /** @return array<string, string> world name => template name */
     public function getInstances() : array{
-        return $this->instances;
+        return $this->instanceManager->all();
     }
 
     /** @return string[] The instance names (`template#id`), without the {@link PHASE_INSTANCE_DIR} prefix */
     public function getInstanceNames() : array{
-        return array_map(basename(...), array_keys($this->instances));
+        return $this->instanceManager->getNames();
     }
 
     /** @return array<string, TemplateData> template name => template data */
     public function getTemplates() : array{
-        return $this->worldTemplates;
+        return $this->templates->all();
     }
 }
