@@ -41,31 +41,56 @@ final class InstanceDirectoryRemover{
 
     /** Deletes the directory unless it is being deleted already, and tells when something could not be deleted */
     public function delete(string $instanceName, string $worldDir) : void{
-        if(isset($this->deleting[$worldDir])){
-            return;
-        }
+        $this->deleteAll([$instanceName => $worldDir]);
+    }
 
-        // An instance that was never written has an empty folder, which is not worth a task
-        $entries = is_dir($worldDir) ? @scandir($worldDir) : false;
-        if($entries !== false && count($entries) <= 2){
-            if(!@rmdir($worldDir)){
-                $this->warn($instanceName, [$worldDir]);
+    /**
+     * Deletes the directories like {@link delete()}, the ones with files in one background task together.
+     *
+     * @param array<string, string> $dirs instance name => directory
+     */
+    public function deleteAll(array $dirs) : void{
+        /** @var array<string, string> $pending */
+        $pending = [];
+        foreach($dirs as $instanceName => $worldDir){
+            $instanceName = (string) $instanceName;
+            if(isset($this->deleting[$worldDir])){
+                continue;
             }
+
+            // An instance that was never written has an empty folder, which is not worth a task
+            $entries = is_dir($worldDir) ? @scandir($worldDir) : false;
+            if($entries !== false && count($entries) <= 2){
+                if(!@rmdir($worldDir)){
+                    $this->warn("the instance '$instanceName'", [$worldDir]);
+                }
+                continue;
+            }
+            $pending[$instanceName] = $worldDir;
+        }
+        if(count($pending) === 0){
             return;
         }
+        $subject = count($pending) === 1 ? "the instance '" . array_key_first($pending) . "'" : count($pending) . " stale instances";
 
         if($this->host->isEnabled()){
-            $this->deleting[$worldDir] = true;
+            foreach($pending as $worldDir){
+                $this->deleting[$worldDir] = true;
+            }
             $this->host->submitDelete(new AsyncDirectoryDeleteTask(
-                $worldDir,
-                function(array $failed) use ($worldDir, $instanceName) : void{
-                    unset($this->deleting[$worldDir]);
-                    $this->warn($instanceName, $failed);
+                array_values($pending),
+                function(array $failed) use ($pending, $subject) : void{
+                    foreach($pending as $worldDir){
+                        unset($this->deleting[$worldDir]);
+                    }
+                    $this->warn($subject, $failed);
                 }
             ));
         }else{
             // While the server is shutting down the async pool may not run the task anymore
-            $this->warn($instanceName, AsyncDirectoryDeleteTask::deleteDirectory($worldDir));
+            foreach($pending as $instanceName => $worldDir){
+                $this->warn("the instance '$instanceName'", AsyncDirectoryDeleteTask::deleteDirectory($worldDir));
+            }
         }
     }
 
@@ -75,12 +100,12 @@ final class InstanceDirectoryRemover{
     }
 
     /** @param list<string> $failed */
-    private function warn(string $instanceName, array $failed) : void{
+    private function warn(string $subject, array $failed) : void{
         if(count($failed) === 0){
             return;
         }
         $this->host->getLogger()->warning(
-            "Could not delete " . count($failed) . " file(s) of the instance '$instanceName', "
+            "Could not delete " . count($failed) . " file(s) of $subject, "
             . "delete the folder by hand: " . implode(", ", array_slice($failed, 0, 3)) . (count($failed) > 3 ? ", ..." : "")
         );
     }

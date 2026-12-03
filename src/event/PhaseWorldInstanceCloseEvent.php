@@ -32,7 +32,8 @@ use pocketmine\event\Event;
 
 /**
  * Called when an instance was unloaded and is being deleted. The world is gone by then, and this cannot be cancelled:
- * to stop an instance from closing, cancel the WorldUnloadEvent.
+ * to stop an instance from closing, cancel the WorldUnloadEvent. When a plugin forces the unload of an instance after
+ * it cancelled that event, the pre-close hooks are not called, only this event is.
  */
 final class PhaseWorldInstanceCloseEvent extends Event{
 

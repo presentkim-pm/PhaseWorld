@@ -32,25 +32,34 @@ use pocketmine\scheduler\AsyncTask;
 final class AsyncDirectoryDeleteTask extends AsyncTask{
     private const CALLBACK_KEY = "onCompleted";
 
+    /** @var list<string> */
+    private readonly array $dirs;
+
     /**
+     * @param string|list<string>                 $dirs        The directory, or the directories that are deleted one after the other
      * @param \Closure(list<string>) : void|null $onCompleted Called on the main thread with the paths that could not be
      *                                                         deleted, an empty list when everything was deleted.
-     *                                                         The directory itself if the task crashed.
+     *                                                         The directories themselves if the task crashed.
      */
-    public function __construct(private readonly string $dir, ?\Closure $onCompleted = null){
+    public function __construct(string|array $dirs, ?\Closure $onCompleted = null){
+        $this->dirs = is_string($dirs) ? [$dirs] : array_values($dirs);
         if($onCompleted !== null){
             $this->storeLocal(self::CALLBACK_KEY, $onCompleted);
         }
     }
 
     public function onRun() : void{
-        $this->setResult(self::deleteDirectory($this->dir));
+        $failed = [];
+        foreach($this->dirs as $dir){
+            array_push($failed, ...self::deleteDirectory($dir));
+        }
+        $this->setResult($failed);
     }
 
     public function onCompletion() : void{
         $result = $this->getResult();
         // A crashed task has no result (the server logs it), the callback still has to know that it is over
-        $failed = is_array($result) ? array_values(array_filter($result, is_string(...))) : [$this->dir];
+        $failed = is_array($result) ? array_values(array_filter($result, is_string(...))) : $this->dirs;
 
         $onCompleted = $this->fetchLocal(self::CALLBACK_KEY);
         if($onCompleted instanceof \Closure){

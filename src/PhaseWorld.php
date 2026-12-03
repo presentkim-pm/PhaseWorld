@@ -223,6 +223,8 @@ final class PhaseWorld extends PluginBase{
      * Adds a hook that runs when an instance is about to be unloaded, whoever unloads it: closeInstance(), the timer of
      * `empty-instance-timeout`, the disabling of the plugin or another plugin. It runs after the WorldUnloadEvent and
      * only if no plugin cancelled it, so the unload goes on after the hook, and the players are still in the world.
+     * An unload that another plugin forces with `unloadWorld($world, true)` after cancelling the event runs no hook,
+     * only the {@link PhaseWorldInstanceCloseEvent} is called then.
      *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
      */
@@ -296,7 +298,7 @@ final class PhaseWorld extends PluginBase{
      * The loaded templates. Do not close them, the plugin does that.
      *
      * @deprecated Use {@link getTemplateNames()} to list them and {@link getTemplate()} to get one
-
+     *
      * @return array<string, TemplateData> template name => template data
      */
     public function getTemplates() : array{

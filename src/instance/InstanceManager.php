@@ -98,6 +98,10 @@ final class InstanceManager{
      * and only if no plugin cancelled it, right before the players are moved out of the world, so it is the place to
      * tell them and move them away. A hook that throws is logged and skipped.
      *
+     * A world that another plugin unloads by force (`unloadWorld($world, true)`) while a plugin cancelled the event
+     * runs no hook, nobody can tell it from a cancelled unload: only the {@link PhaseWorldInstanceCloseEvent} is called
+     * when the instance is deleted.
+     *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
      */
     public function addPreCloseHook(\Closure $hook) : void{
@@ -248,9 +252,11 @@ final class InstanceManager{
                 try{
                     $this->host->unloadWorld($world, true);
                 }catch(\Throwable $e){
+                    // The unload broke half way: the instance is not kept as a registered one that has no way to close
                     $this->host->getLogger()->warning(
                         "Could not unload instance '{$world->getFolderName()}': {$e->getMessage()}"
                     );
+                    $this->remove(basename($world->getFolderName()));
                 }finally{
                     unset($this->closeReasons[$world->getFolderName()]);
                 }
@@ -273,6 +279,7 @@ final class InstanceManager{
         }
 
         $skipped = 0;
+        $stale = [];
         foreach(array_diff($files, ['.', '..']) as $file){
             if(!is_dir($phaseBaseDir . $file)){
                 continue;
@@ -286,8 +293,10 @@ final class InstanceManager{
             if(isset($this->instances[PhaseWorld::PHASE_INSTANCE_DIR . $file])){
                 continue; // a live instance, e.g. one that was created before the delayed cleanup ran
             }
-            $this->remove($file);
+            $stale[$file] = $phaseBaseDir . $file;
         }
+        // One background task for all the folders that have files
+        $this->remover->deleteAll($stale);
         if($skipped > 0){
             $this->host->getLogger()->info(
                 "Left $skipped folder(s) in '" . PhaseWorld::PHASE_INSTANCE_DIR . "' alone: their names are not instance names"
@@ -390,9 +399,18 @@ final class InstanceManager{
         }
         $now = $this->host->getTick();
 
+        // Looking every instance up by name would walk the loaded worlds each time
+        $loaded = [];
+        foreach($this->host->getLoadedWorlds() as $world){
+            $loaded[$world->getFolderName()] = $world;
+        }
+
         foreach(array_keys($this->instances) as $worldName){
-            $world = $this->host->getWorldByName($worldName);
+            $world = $loaded[$worldName] ?? null;
             if($world === null){
+                // Registered but not loaded: it can never close, and it would take a slot of max-instances for good
+                $this->host->getLogger()->warning("Forgetting the instance '" . basename($worldName) . "': its world is not loaded");
+                $this->forget($worldName);
                 continue;
             }
             // A player on the way in (the join fade is still running) does not count as nobody
