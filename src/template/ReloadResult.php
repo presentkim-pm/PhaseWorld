@@ -30,22 +30,41 @@ namespace kim\present\phaseworld\template;
 /** What a reload did to the templates, every list holds template names (folder names for the skipped ones) */
 final readonly class ReloadResult{
 
+    /** @var list<string> */
+    public array $loaded;
+    /** @var list<string> */
+    public array $refreshed;
+    /** @var list<string> */
+    public array $removed;
+    /** @var list<string> */
+    public array $keptInUse;
+    /** @var list<string> */
+    public array $skipped;
+
     /**
-     * @param list<string> $loaded    New template folders that were loaded
-     * @param list<string> $refreshed Loaded templates without instances that were opened again
-     * @param list<string> $removed   Loaded templates without instances whose folder is gone
-     * @param list<string> $keptInUse Templates with open instances, they are left as they are until the instances close
-     * @param list<string> $skipped   Folders that could not be used: rejected name, failed to open, or a duplicate
-     * @param bool         $unreadable The template directory could not be read, nothing was changed
+     * Every name is made a string: a template named with digits only is an int when it comes out of an array key.
+     *
+     * @param array<array-key, int|string> $loaded    New template folders that were loaded
+     * @param array<array-key, int|string> $refreshed Loaded templates without instances that were opened again
+     * @param array<array-key, int|string> $removed   Loaded templates without instances whose folder is gone
+     * @param array<array-key, int|string> $keptInUse Templates with open instances, they are left as they are until the instances close
+     * @param array<array-key, int|string> $skipped   Folders that could not be used: rejected name, failed to open, or a duplicate
+     * @param bool                         $unreadable The template directory could not be read, nothing was changed
      */
     public function __construct(
-        public array $loaded = [],
-        public array $refreshed = [],
-        public array $removed = [],
-        public array $keptInUse = [],
-        public array $skipped = [],
+        array $loaded = [],
+        array $refreshed = [],
+        array $removed = [],
+        array $keptInUse = [],
+        array $skipped = [],
         public bool $unreadable = false
-    ){}
+    ){
+        $this->loaded = array_values(array_map(strval(...), $loaded));
+        $this->refreshed = array_values(array_map(strval(...), $refreshed));
+        $this->removed = array_values(array_map(strval(...), $removed));
+        $this->keptInUse = array_values(array_map(strval(...), $keptInUse));
+        $this->skipped = array_values(array_map(strval(...), $skipped));
+    }
 
     /** Whether the reload changed which templates there are, or their content */
     public function hasChanges() : bool{

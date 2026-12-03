@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\tests;
 
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
+use kim\present\phaseworld\template\ReloadResult;
 use kim\present\phaseworld\template\TemplateRegistry;
 use PHPUnit\Framework\TestCase;
 use pocketmine\world\format\io\data\BedrockWorldData;
@@ -271,5 +272,90 @@ final class TemplateRegistryTest extends TestCase{
 
         self::assertSame(1, $registry->loadNew($this->dir));
         self::assertSame(["lobby"], array_keys($registry->all()));
+    }
+
+    public function testNumericFolderNamesWorkInEveryStepOfAReload() : void{
+        $this->makeWorld("123");
+        $this->makeWorld("456");
+        $registry = $this->createRegistry();
+        $inUse = [];
+        $isInUse = static function(string $name) use (&$inUse) : bool{
+            return in_array($name, $inUse, true);
+        };
+
+        $first = $registry->reload($this->dir, $isInUse);
+        self::assertSame(["123", "456"], $first->loaded);
+        self::assertNotNull($registry->get("123"));
+
+        $this->touchLevel("123");
+        $this->touchLevel("456");
+        $inUse = ["456"];
+        $second = $registry->reload($this->dir, $isInUse);
+        self::assertSame(["123"], $second->refreshed);
+        self::assertSame(["456"], $second->keptInUse);
+
+        $inUse = [];
+        AsyncDirectoryDeleteTask::deleteDirectory($this->dir . "/123");
+        $third = $registry->reload($this->dir, $isInUse);
+        self::assertSame(["123"], $third->removed);
+        self::assertNull($registry->get("123"));
+        self::assertSame(["456"], array_map(strval(...), array_keys($registry->all())));
+    }
+
+    public function testLoadNewAndLoadAcceptANumericName() : void{
+        $this->makeWorld("42");
+        $registry = $this->createRegistry();
+
+        self::assertSame(1, $registry->loadNew($this->dir));
+        self::assertNotNull($registry->get("42"));
+        self::assertFalse($registry->load("42", $this->dir . "/42"));
+    }
+
+    public function testReloadResultHoldsStringsEvenForIntegerKeys() : void{
+        $result = new ReloadResult([123], [4 => 5], [], ["6"], [7]);
+
+        self::assertSame(["123"], $result->loaded);
+        self::assertSame(["5"], $result->refreshed);
+        self::assertSame(["6"], $result->keptInUse);
+        self::assertSame(["7"], $result->skipped);
+    }
+
+    public function testReloadNoticesAChangeOfTheChunkFilesOnly() : void{
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+        // A template in use is reported but not opened again, which a real provider would refuse with a database
+        $inUse = static fn(string $name) : bool => true;
+
+        self::assertSame([], $registry->reload($this->dir, $inUse)->keptInUse);
+
+        mkdir($this->dir . "/lobby/db");
+        file_put_contents($this->dir . "/lobby/db/000001.ldb", "a");
+        self::assertSame(["lobby"], $registry->reload($this->dir, $inUse)->keptInUse);
+    }
+
+    public function testReloadIgnoresTheLogFilesOfTheDatabase() : void{
+        $this->makeWorld("lobby");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+
+        mkdir($this->dir . "/lobby/db");
+        file_put_contents($this->dir . "/lobby/db/LOG", "opened");
+        file_put_contents($this->dir . "/lobby/db/LOCK", "");
+        $result = $registry->reload($this->dir, static fn(string $name) : bool => true);
+
+        self::assertSame([], $result->keptInUse);
+    }
+
+    public function testForcedReloadOpensEveryTemplateThatIsNotInUse() : void{
+        $this->makeWorld("lobby");
+        $this->makeWorld("arena");
+        $registry = $this->createRegistry();
+        $registry->loadNew($this->dir);
+
+        $result = $registry->reload($this->dir, static fn(string $name) : bool => $name === "arena", true);
+
+        self::assertSame(["lobby"], $result->refreshed);
+        self::assertSame(["arena"], $result->keptInUse);
     }
 }

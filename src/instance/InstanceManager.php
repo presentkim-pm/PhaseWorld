@@ -186,7 +186,7 @@ final class InstanceManager{
         if(isset($this->instances[$worldName])){
             return;
         }
-        $this->instances[$worldName] = $templateName;
+        $this->instances[$worldName] = InstanceName::normalizeTemplate($templateName);
         $this->emptyTracker?->begin($worldName, $this->host->getTick());
         $this->changed();
     }

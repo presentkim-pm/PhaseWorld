@@ -39,8 +39,8 @@ final class TemplateRegistry{
     /** @var array<string, string> lowercase template name => the folder it was loaded from */
     private array $paths = [];
 
-    /** @var array<string, int> lowercase template name => the modification time of its folder when it was opened */
-    private array $mtimes = [];
+    /** @var array<string, string> lowercase template name => the signature of its folder when it was opened */
+    private array $signatures = [];
 
     /**
      * @param int                $maxChunks Chunks one template keeps in memory, 0 for no limit
@@ -84,7 +84,7 @@ final class TemplateRegistry{
 
         $this->templates[$name] = $template;
         $this->paths[$name] = $path;
-        $this->mtimes[$name] = self::modifiedAt($path);
+        $this->signatures[$name] = self::signatureOf($path);
         $this->changed();
         return true;
     }
@@ -114,12 +114,13 @@ final class TemplateRegistry{
      * templates again that changed and that no instance uses, and removes the ones whose folder is gone. A template
      * that instances use is not touched, closing it would break their chunks.
      *
-     * A template counts as changed when the modification time of its `level.dat` (of the folder if there is none) is
-     * not the one from when it was opened, so the others are left open as they are.
+     * A template counts as changed when the signature of its folder (its level.dat and the files of db/ or region/) is not the one from when
+     * it was opened, so the others are left open as they are. With $force every template without instances is opened
+     * again, for a change that the signature cannot see.
      *
      * @param \Closure(string) : bool $isInUse Whether instances of the template (lowercase name) are open
      */
-    public function reload(string $dir, \Closure $isInUse) : ReloadResult{
+    public function reload(string $dir, \Closure $isInUse, bool $force = false) : ReloadResult{
         $dir = rtrim($dir, "/") . "/";
         $loaded = $refreshed = $removed = $keptInUse = $skipped = [];
 
@@ -130,6 +131,8 @@ final class TemplateRegistry{
         }
         [$folders, $skipped] = $scanned;
         foreach($folders as $key => $folder){
+            // A folder named with digits only ("123") is an int key of the array
+            $key = (string) $key;
             $path = $dir . $folder;
             if(!isset($this->templates[$key])){
                 if($this->load($folder, $path)){
@@ -138,7 +141,7 @@ final class TemplateRegistry{
                     $skipped[] = $folder;
                 }
             }elseif($this->isFrom($key, $dir)){
-                if(self::modifiedAt($path) === ($this->mtimes[$key] ?? null)){
+                if(!$force && self::signatureOf($path) === ($this->signatures[$key] ?? null)){
                     continue;
                 }
                 if($isInUse($key)){
@@ -151,7 +154,7 @@ final class TemplateRegistry{
                 $template = $this->open($key, $path);
                 if($template === null){
                     // The folder broke: the old template is closed already, so it cannot be kept
-                    unset($this->templates[$key], $this->paths[$key], $this->mtimes[$key]);
+                    unset($this->templates[$key], $this->paths[$key], $this->signatures[$key]);
                     $removed[] = $key;
                     $skipped[] = $folder;
                     $this->changed();
@@ -159,12 +162,13 @@ final class TemplateRegistry{
                 }
                 $this->templates[$key] = $template;
                 $this->paths[$key] = $path;
-                $this->mtimes[$key] = self::modifiedAt($path);
+                $this->signatures[$key] = self::signatureOf($path);
                 $refreshed[] = $key;
             }
         }
 
         foreach($this->templates as $key => $template){
+            $key = (string) $key;
             if(isset($folders[$key]) || !$this->isFrom($key, $dir)){
                 continue;
             }
@@ -173,7 +177,7 @@ final class TemplateRegistry{
                 continue;
             }
             $template->close();
-            unset($this->templates[$key], $this->paths[$key], $this->mtimes[$key]);
+            unset($this->templates[$key], $this->paths[$key], $this->signatures[$key]);
             $removed[] = $key;
         }
 
@@ -189,7 +193,7 @@ final class TemplateRegistry{
         }
         $this->templates = [];
         $this->paths = [];
-        $this->mtimes = [];
+        $this->signatures = [];
     }
 
     /**
@@ -226,12 +230,37 @@ final class TemplateRegistry{
         return [$folders, $duplicates];
     }
 
-    /** The modification time of the level.dat of the world folder, of the folder itself if it has none, 0 if unknown */
-    private static function modifiedAt(string $path) : int{
+    /**
+     * Tells whether a world folder changed: the newest modification time, the total size and the number of the files
+     * of its `level.dat` and of the files in `db/` (Bedrock) or `region/` (Anvil), "" if there are none. The log files
+     * of LevelDB are left out, the database writes them when it is opened.
+     */
+    private static function signatureOf(string $path) : string{
         clearstatcache();
-        $levelDat = rtrim($path, "/") . "/level.dat";
-        $time = filemtime(is_file($levelDat) ? $levelDat : $path);
-        return $time === false ? 0 : $time;
+        $path = rtrim($path, "/");
+        $files = [$path . "/level.dat"];
+        foreach(["db", "region"] as $sub){
+            $entries = is_dir("$path/$sub") ? @scandir("$path/$sub") : false;
+            foreach($entries === false ? [] : $entries as $entry){
+                if($entry[0] !== "." && !str_starts_with($entry, "LOG") && $entry !== "LOCK"){
+                    $files[] = "$path/$sub/$entry";
+                }
+            }
+        }
+
+        $newest = $size = $count = 0;
+        foreach($files as $file){
+            if(!is_file($file)){
+                continue;
+            }
+            $newest = max($newest, (int) filemtime($file));
+            $size += (int) filesize($file);
+            ++$count;
+        }
+        if($count === 0){
+            return "folder:" . (int) filemtime($path); // not a world that has files: the folder is all there is to compare
+        }
+        return "$newest:$size:$count";
     }
 
     private function isFrom(string $key, string $dir) : bool{
