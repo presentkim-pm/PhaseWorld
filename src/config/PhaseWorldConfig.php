@@ -145,16 +145,22 @@ final readonly class PhaseWorldConfig{
                 . self::EMPTY_TIMEOUT_MARGIN . " seconds, at least " . self::MIN_EMPTY_INSTANCE_TIMEOUT . ")");
             $emptyTimeout = $minTimeout;
         }
+        $maxInstances = $reader->int("max-instances", 0, 0);
+        $maxPerPlayer = $reader->int("max-instances-per-player", 0, 0);
+        if($maxInstances > 0 && $maxPerPlayer > $maxInstances){
+            // Not changed: the lower one applies, and a player is stopped by max-instances first
+            $reader->warn("max-instances-per-player", "$maxPerPlayer is above max-instances ($maxInstances), so max-instances is the limit that applies");
+        }
         return new self(
             $joinFadeMaxWait,
             $reader->bool("toast", true),
             $reader->bool("feedback-sound", true),
             $reader->bool("player-feedback-toggle", false),
             $reader->bool("first-use-hint", true),
-            $reader->int("max-instances", 0, 0),
+            $maxInstances,
             $emptyTimeout,
             $reader->int("template-cache-max-chunks", 0, 0),
-            $reader->int("max-instances-per-player", 0, 0),
+            $maxPerPlayer,
             $reader->float("create-cooldown", 0.0, 0.0, self::MAX_CREATE_COOLDOWN)
         );
     }
