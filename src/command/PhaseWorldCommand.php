@@ -195,7 +195,7 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @return array<string, string> */
     private function getTemplateValues() : array{
-        $names = array_map(strval(...), array_keys($this->plugin->getTemplates()));
+        $names = $this->plugin->getTemplateNames();
         return array_combine($names, $names);
     }
 
@@ -221,7 +221,7 @@ final class PhaseWorldCommand extends BaseCommand{
         }
 
         if($type !== "instance"){
-            $templateNames = array_keys($this->plugin->getTemplates());
+            $templateNames = $this->plugin->getTemplateNames();
             $this->sendMessage($sender, "phaseworld.command.list.templates", [
                 count($templateNames),
                 implode(", ", $templateNames)
@@ -477,7 +477,7 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     public function sendTemplateListForm(Player $player) : void{
-        $templateNames = array_keys($this->plugin->getTemplates());
+        $templateNames = $this->plugin->getTemplateNames();
         if(count($templateNames) === 0){
             $folder = str_replace($this->plugin->getServer()->getDataPath(), "", $this->plugin->getDataFolder());
             $this->sendFailure($player, "phaseworld.form.create.empty", [$folder . "templates", $this->getName()]);

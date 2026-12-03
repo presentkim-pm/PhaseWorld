@@ -33,13 +33,11 @@ use kim\present\phaseworld\event\PhaseWorldInstanceCloseEvent;
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
 use kim\present\phaseworld\event\PhaseWorldInstancePreCreateEvent;
 use kim\present\phaseworld\PhaseWorld;
-use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
 use kim\present\phaseworld\template\TemplateRegistry;
 use kim\present\phaseworld\world\InstanceName;
 use kim\present\phaseworld\world\PhaseWorldProvider;
-use pocketmine\event\EventPriority;
+use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
-use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\World;
 
 /** The open instances: creating, closing, deleting their folders, the limit and the timer for empty ones */
@@ -50,10 +48,10 @@ final class InstanceManager{
     /** @var array<string, string> world name (with the instance directory prefix) => template name */
     private array $instances = [];
 
-    /** @var array<string, true> directory => true, the instance directories that are being deleted */
-    private array $deleting = [];
+    /** Null when `empty-instance-timeout` is off, so nothing is counted for nothing */
+    private ?EmptyTracker $emptyTracker = null;
 
-    private EmptyTracker $emptyTracker;
+    private InstanceDirectoryRemover $remover;
 
     /** @var array<string, InstanceCloseReason> world name => why the instance is being closed by this plugin */
     private array $closeReasons = [];
@@ -67,12 +65,26 @@ final class InstanceManager{
     /** @var \Closure() : void|null */
     private ?\Closure $onChanged = null;
 
+    /** @var \Closure(string) : bool|null Whether a player is on the way to the world (by world name) */
+    private ?\Closure $isJoining = null;
+
     public function __construct(
-        private readonly PhaseWorld $plugin,
+        private readonly InstanceHost $host,
         private readonly TemplateRegistry $templates,
         private readonly PhaseWorldConfig $config
     ){
-        $this->emptyTracker = new EmptyTracker(ConfigReader::secondsToTicks($config->emptyInstanceTimeout));
+        if($config->emptyInstanceTimeout > 0.0){
+            $this->emptyTracker = new EmptyTracker(ConfigReader::secondsToTicks($config->emptyInstanceTimeout));
+        }
+        $this->remover = new InstanceDirectoryRemover($host);
+    }
+
+    /**
+     * @param \Closure(string) : bool|null $isJoining Tells whether a player is on the way to the world (by world name):
+     *                                                an instance that someone is moving into is not empty
+     */
+    public function setJoiningCheck(?\Closure $isJoining) : void{
+        $this->isJoining = $isJoining;
     }
 
     /** @param \Closure() : void|null $onChanged Called when an instance is added or removed */
@@ -92,22 +104,14 @@ final class InstanceManager{
         $this->preCloseHooks[] = $hook;
     }
 
-    /** Starts the timer that closes the empty instances, if `empty-instance-timeout` is on */
+    /** Starts listening to the worlds that load and unload, and the timer that closes the empty instances */
     public function start() : void{
-        $this->plugin->getServer()->getPluginManager()->registerEvent(
-            WorldUnloadEvent::class,
-            $this->onWorldUnload(...),
-            EventPriority::MONITOR,
-            $this->plugin,
-            true
-        );
-        if($this->config->emptyInstanceTimeout <= 0.0){
+        $this->host->listen(WorldLoadEvent::class, $this->onWorldLoad(...));
+        $this->host->listen(WorldUnloadEvent::class, $this->onWorldUnload(...));
+        if($this->emptyTracker === null){
             return;
         }
-        $this->plugin->getScheduler()->scheduleRepeatingTask(
-            new ClosureTask($this->closeEmptyInstances(...)),
-            self::EMPTY_CHECK_INTERVAL
-        );
+        $this->host->scheduleRepeating($this->closeEmptyInstances(...), self::EMPTY_CHECK_INTERVAL);
     }
 
     /**
@@ -139,9 +143,8 @@ final class InstanceManager{
             throw InstanceCreateException::of(InstanceCreateException::CANCELLED, $templateName);
         }
 
-        $server = $this->plugin->getServer();
         $worldName = PhaseWorld::PHASE_INSTANCE_DIR . $instanceName;
-        $instancePath = $server->getDataPath() . "worlds/" . $worldName;
+        $instancePath = $this->host->getWorldsPath() . $worldName;
 
         $parent = dirname($instancePath);
         if(!is_dir($parent) && !@mkdir($parent, 0777, true) && !is_dir($parent)){
@@ -151,24 +154,23 @@ final class InstanceManager{
             throw InstanceCreateException::of(InstanceCreateException::DIRECTORY_FAILED, $templateName, $instancePath);
         }
 
-        $worldManager = $server->getWorldManager();
         try{
-            $loaded = $worldManager->loadWorld($worldName);
+            $loaded = $this->host->loadWorld($worldName);
         }catch(\Throwable $e){
             $this->forget($worldName);
-            $this->deleteDirectory($instanceName, $instancePath);
+            $this->remover->delete($instanceName, $instancePath);
             throw InstanceCreateException::of(InstanceCreateException::LOAD_FAILED, $templateName, $e->getMessage(), $e);
         }
-        $world = $loaded ? $worldManager->getWorldByName($worldName) : null;
+        $world = $loaded ? $this->host->getWorldByName($worldName) : null;
         if($world === null){
             $this->forget($worldName);
-            $this->deleteDirectory($instanceName, $instancePath);
+            $this->remover->delete($instanceName, $instancePath);
             throw InstanceCreateException::of(InstanceCreateException::LOAD_FAILED, $templateName);
         }
 
         // An instance is never written to the disk, so the autosave would only serialize the entities for nothing
         $world->setAutoSave(false);
-        // The provider registered the instance when the world was loaded, this is for the case it did not
+        // The world load event registered the instance already, this is for the case it did not
         $this->register($instanceName, $templateName);
 
         (new PhaseWorldInstanceCreateEvent($world, $templateName))->call();
@@ -176,7 +178,7 @@ final class InstanceManager{
     }
 
     /**
-     * Registers the instance, which the provider does as soon as it is made: so an instance is known even when another
+     * Registers the instance, which the manager does when the world is loaded: so an instance is known even when another
      * plugin loaded it with WorldManager::loadWorld() instead of createInstance(). Nothing happens if it is known.
      */
     public function register(string $instanceName, string $templateName) : void{
@@ -185,7 +187,7 @@ final class InstanceManager{
             return;
         }
         $this->instances[$worldName] = $templateName;
-        $this->emptyTracker->begin($worldName, $this->plugin->getServer()->getTick());
+        $this->emptyTracker?->begin($worldName, $this->host->getTick());
         $this->changed();
     }
 
@@ -201,19 +203,16 @@ final class InstanceManager{
         $this->forget($worldName);
 
         if($templateName !== null){
-            if($this->plugin->isEnabled()){
-                $this->changed();
-            }
             try{
                 (new PhaseWorldInstanceCloseEvent($instanceName, $templateName, $reason))->call();
             }catch(\Throwable $e){
-                $this->plugin->getLogger()->logException($e);
+                $this->host->getLogger()->logException($e);
             }
         }
 
-        $worldDir = $this->plugin->getServer()->getDataPath() . "worlds/" . $worldName;
+        $worldDir = $this->host->getWorldsPath() . $worldName;
         if(is_dir($worldDir)){
-            $this->deleteDirectory($instanceName, $worldDir);
+            $this->remover->delete($instanceName, $worldDir);
         }
     }
 
@@ -231,7 +230,7 @@ final class InstanceManager{
         $worldName = $world->getFolderName();
         $this->closeReasons[$worldName] = $reason;
         try{
-            return $this->plugin->getServer()->getWorldManager()->unloadWorld($world);
+            return $this->host->unloadWorld($world, false);
         }finally{
             unset($this->closeReasons[$worldName]);
         }
@@ -239,18 +238,17 @@ final class InstanceManager{
 
     /** Unloads every instance world, which moves the players in them away and deletes the instances */
     public function closeAll(InstanceCloseReason $reason) : void{
-        $worldManager = $this->plugin->getServer()->getWorldManager();
         $this->forcing = true;
         try{
-            foreach($worldManager->getWorlds() as $world){
-                if(!$world->getProvider() instanceof PhaseWorldProvider){
+            foreach($this->host->getLoadedWorlds() as $world){
+                if($this->getNameOf($world) === null){
                     continue;
                 }
                 $this->closeReasons[$world->getFolderName()] = $reason;
                 try{
-                    $worldManager->unloadWorld($world, true);
+                    $this->host->unloadWorld($world, true);
                 }catch(\Throwable $e){
-                    $this->plugin->getLogger()->warning(
+                    $this->host->getLogger()->warning(
                         "Could not unload instance '{$world->getFolderName()}': {$e->getMessage()}"
                     );
                 }finally{
@@ -264,7 +262,7 @@ final class InstanceManager{
 
     /** Deletes the instance folders that an earlier run left behind, a folder that is not an instance is left alone */
     public function cleanupStale() : void{
-        $phaseBaseDir = $this->plugin->getServer()->getDataPath() . "worlds/" . PhaseWorld::PHASE_INSTANCE_DIR;
+        $phaseBaseDir = $this->host->getWorldsPath() . PhaseWorld::PHASE_INSTANCE_DIR;
         if(!is_dir($phaseBaseDir)){
             return;
         }
@@ -274,19 +272,26 @@ final class InstanceManager{
             return;
         }
 
+        $skipped = 0;
         foreach(array_diff($files, ['.', '..']) as $file){
             if(!is_dir($phaseBaseDir . $file)){
                 continue;
             }
             // Only the folders this plugin makes, a folder of anyone else in there is left alone
             if(!InstanceName::isGenerated($file)){
-                $this->plugin->getLogger()->debug("Skipped '$file' in the instance directory: not an instance folder name");
+                $this->host->getLogger()->debug("Skipped '$file' in the instance directory: not an instance folder name");
+                ++$skipped;
                 continue;
             }
             if(isset($this->instances[PhaseWorld::PHASE_INSTANCE_DIR . $file])){
                 continue; // a live instance, e.g. one that was created before the delayed cleanup ran
             }
             $this->remove($file);
+        }
+        if($skipped > 0){
+            $this->host->getLogger()->info(
+                "Left $skipped folder(s) in '" . PhaseWorld::PHASE_INSTANCE_DIR . "' alone: their names are not instance names"
+            );
         }
     }
 
@@ -299,7 +304,7 @@ final class InstanceManager{
         if(!isset($this->instances[$worldName])){
             return null;
         }
-        return $this->plugin->getServer()->getWorldManager()->getWorldByName($worldName);
+        return $this->host->getWorldByName($worldName);
     }
 
     /** The name (`template#id`) of the instance the world is, null if the world is not an instance */
@@ -326,14 +331,42 @@ final class InstanceManager{
         return in_array($templateName, $this->instances, true);
     }
 
-    /** Runs the pre-close hooks of an instance that is going to be unloaded, if the unload was not cancelled */
-    private function onWorldUnload(WorldUnloadEvent $event) : void{
-        if($event->isCancelled() && !$this->forcing){
+    /**
+     * Registers the instance of a world that was loaded with the phase provider. This is done on the load event and not
+     * when the provider is made: WorldManager::loadWorld() can fail after it made the provider (e.g. the generator is
+     * missing) and then never closes it, which would leave an instance behind that has no world. It would take a slot
+     * of max-instances for good, and keep its template in use. A world that did load always fires this event.
+     */
+    private function onWorldLoad(WorldLoadEvent $event) : void{
+        $provider = $event->getWorld()->getProvider();
+        if(!$provider instanceof PhaseWorldProvider){
             return;
         }
+        $templateName = InstanceName::getTemplateName($provider->getPath());
+        if($templateName !== null){
+            $this->register(basename($provider->getPath()), $templateName);
+        }
+    }
+
+    private function onWorldUnload(WorldUnloadEvent $event) : void{
         $world = $event->getWorld();
+        $this->handleUnload($world, $event->isCancelled(), $world->getProvider() instanceof PhaseWorldProvider);
+    }
+
+    /**
+     * Runs the pre-close hooks of an instance that is going to be unloaded. A cancelled unload runs nothing, except
+     * while the worlds are unloaded by force: that goes on even if a plugin cancelled the event. A plugin that unloads
+     * a world by force on its own and cancels the event nobody can tell apart, so the hooks do not run for it.
+     *
+     * @internal
+     * @param bool $phaseProvider Whether the world is read by the phase provider
+     */
+    public function handleUnload(World $world, bool $cancelled, bool $phaseProvider) : void{
+        if($cancelled && !$this->forcing){
+            return;
+        }
         $worldName = $world->getFolderName();
-        if(!isset($this->instances[$worldName]) || !$world->getProvider() instanceof PhaseWorldProvider){
+        if(!isset($this->instances[$worldName]) || !$phaseProvider){
             return;
         }
         $this->runPreCloseHooks($world, $this->closeReasons[$worldName] ?? InstanceCloseReason::EXTERNAL);
@@ -345,84 +378,53 @@ final class InstanceManager{
             try{
                 $hook($world, $instanceName, $reason);
             }catch(\Throwable $e){
-                $this->plugin->getLogger()->logException($e);
+                $this->host->getLogger()->logException($e);
             }
         }
     }
 
     private function closeEmptyInstances() : void{
-        $server = $this->plugin->getServer();
-        $now = $server->getTick();
+        $tracker = $this->emptyTracker;
+        if($tracker === null){
+            return;
+        }
+        $now = $this->host->getTick();
 
         foreach(array_keys($this->instances) as $worldName){
-            $world = $server->getWorldManager()->getWorldByName($worldName);
+            $world = $this->host->getWorldByName($worldName);
             if($world === null){
                 continue;
             }
-            if(!$this->emptyTracker->isExpired($worldName, count($world->getPlayers()) === 0, $now)){
+            // A player on the way in (the join fade is still running) does not count as nobody
+            $empty = count($world->getPlayers()) === 0 && !($this->isJoining !== null && ($this->isJoining)($worldName));
+            if(!$tracker->isExpired($worldName, $empty, $now)){
                 continue;
             }
 
             $instanceName = basename($worldName);
-            $this->plugin->getLogger()->info("Closing the instance '$instanceName': no players for {$this->config->emptyInstanceTimeout} seconds");
+            $this->host->getLogger()->info("Closing the instance '$instanceName': no players for {$this->config->emptyInstanceTimeout} seconds");
             try{
                 $this->close($instanceName, InstanceCloseReason::EMPTY_TIMEOUT);
             }catch(\Throwable $e){
-                $this->plugin->getLogger()->logException($e);
+                $this->host->getLogger()->logException($e);
             }
             // A closed instance is forgotten by now, so this only waits for the next timeout when a plugin cancelled it
-            $this->emptyTracker->restart($worldName, $now);
+            $tracker->restart($worldName, $now);
         }
     }
 
-    /** Deletes the directory unless it is being deleted already, and tells when something could not be deleted */
-    private function deleteDirectory(string $instanceName, string $worldDir) : void{
-        if(isset($this->deleting[$worldDir])){
-            return;
-        }
-
-        // An instance that was never written has an empty folder, which is not worth a task
-        $entries = is_dir($worldDir) ? @scandir($worldDir) : false;
-        if($entries !== false && count($entries) <= 2){
-            if(!@rmdir($worldDir)){
-                $this->warnDeleteFailures($instanceName, [$worldDir]);
-            }
-            return;
-        }
-
-        if($this->plugin->isEnabled()){
-            $this->deleting[$worldDir] = true;
-            $this->plugin->getServer()->getAsyncPool()->submitTask(new AsyncDirectoryDeleteTask(
-                $worldDir,
-                function(array $failed) use ($worldDir, $instanceName) : void{
-                    unset($this->deleting[$worldDir]);
-                    $this->warnDeleteFailures($instanceName, $failed);
-                }
-            ));
-        }else{
-            // While the server is shutting down the async pool may not run the task anymore
-            $this->warnDeleteFailures($instanceName, AsyncDirectoryDeleteTask::deleteDirectory($worldDir));
-        }
-    }
-
-    /** @param list<string> $failed */
-    private function warnDeleteFailures(string $instanceName, array $failed) : void{
-        if(count($failed) === 0){
-            return;
-        }
-        $this->plugin->getLogger()->warning(
-            "Could not delete " . count($failed) . " file(s) of the instance '$instanceName', "
-            . "delete the folder by hand: " . implode(", ", array_slice($failed, 0, 3)) . (count($failed) > 3 ? ", ..." : "")
-        );
-    }
-
+    /** Forgets the instance and tells the listeners if there was one */
     private function forget(string $worldName) : void{
+        $known = isset($this->instances[$worldName]);
         unset($this->instances[$worldName], $this->closeReasons[$worldName]);
-        $this->emptyTracker->forget($worldName);
+        $this->emptyTracker?->forget($worldName);
+        if($known){
+            $this->changed();
+        }
     }
 
     private function changed() : void{
-        if($this->onChanged !== null){
+        if($this->onChanged !== null && $this->host->isEnabled()){
             ($this->onChanged)();
         }
     }

@@ -62,9 +62,6 @@ final class PhaseWorldProvider implements WritableWorldProvider{
 
         $this->minY = $this->template->getMinY();
         $this->maxY = $this->template->getMaxY();
-
-        // Known from here on, even when the world was loaded by another plugin and not by createInstance()
-        $this->plugin->registerInstance(basename($path), $templateName);
     }
 
     /**

@@ -36,6 +36,7 @@ use kim\present\phaseworld\data\TemplateData;
 use kim\present\phaseworld\instance\InstanceCloseReason;
 use kim\present\phaseworld\instance\InstanceCreateException;
 use kim\present\phaseworld\instance\InstanceManager;
+use kim\present\phaseworld\instance\PluginInstanceHost;
 use kim\present\phaseworld\template\ReloadResult;
 use kim\present\phaseworld\template\TemplateRegistry;
 use kim\present\phaseworld\world\PhaseProviderEntry;
@@ -77,7 +78,7 @@ final class PhaseWorld extends PluginBase{
             $this->config->templateCacheMaxChunks,
             $syncNames
         );
-        $this->instanceManager = new InstanceManager($this, $this->templates, $this->config);
+        $this->instanceManager = new InstanceManager(new PluginInstanceHost($this), $this->templates, $this->config);
         $this->instanceManager->setChangeListener($syncNames);
     }
 
@@ -113,6 +114,7 @@ final class PhaseWorld extends PluginBase{
         CompletionRegistry::getInstance()->activate($this);
         $joinFadeTracker = new JoinFadeTracker($this, $this->config->joinFadeMaxWait);
         $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
+        $this->instanceManager->setJoiningCheck($joinFadeTracker->isJoining(...));
         $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
         $this->addInstancePreCloseHook($this->command->onInstanceClosing(...));
@@ -175,7 +177,9 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Creates an instance of the template. The template name is not case-sensitive.
+     * Creates an instance of the template. The template name is not case-sensitive. Prefer this (or the world of
+     * {@link getInstanceWorld()}) over {@link createInstance()}: the name format of the world name differs from the
+     * instance name (`template#id`), and this one tells why it failed.
      *
      * @throws InstanceCreateException if it could not be created, {@link InstanceCreateException::getReason()} tells why
      */
@@ -184,8 +188,8 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Makes the instance known. The provider calls it when an instance world is loaded, so that instances loaded by
-     * another plugin with WorldManager::loadWorld() count as instances too.
+     * Makes the instance known. The plugin does this itself when an instance world is loaded (the world load event), so
+     * that instances loaded by another plugin with WorldManager::loadWorld() count as instances too.
      *
      * @internal
      */
@@ -289,8 +293,10 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * The loaded templates. Do not close them, the plugin does that: {@link getTemplateNames()} is enough to list them.
+     * The loaded templates. Do not close them, the plugin does that.
      *
+     * @deprecated Use {@link getTemplateNames()} to list them and {@link getTemplate()} to get one
+
      * @return array<string, TemplateData> template name => template data
      */
     public function getTemplates() : array{
