@@ -38,6 +38,7 @@ use kim\present\phaseworld\world\InstanceName;
 use kim\present\phaseworld\world\PhaseWorldProvider;
 use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
+use pocketmine\plugin\Plugin;
 use pocketmine\world\World;
 
 /** The open instances: creating, closing, deleting their folders, the limit and the timer for empty ones */
@@ -59,7 +60,7 @@ final class InstanceManager{
     /** Whether the worlds are unloaded by force, which goes on even if a plugin cancelled the unload */
     private bool $forcing = false;
 
-    /** @var list<\Closure(World, string, InstanceCloseReason) : void> */
+    /** @var list<array{\Closure(World, string, InstanceCloseReason) : void, Plugin|null}> hook and its owner */
     private array $preCloseHooks = [];
 
     /** @var \Closure() : void|null */
@@ -102,10 +103,22 @@ final class InstanceManager{
      * runs no hook, nobody can tell it from a cancelled unload: only the {@link PhaseWorldInstanceCloseEvent} is called
      * when the instance is deleted.
      *
+     * The same closure object is added once, adding it again is ignored. A hook with an owner is skipped and dropped
+     * once the owner is disabled, so a plugin that forgets to remove its hook does not leave a dead one behind.
+     *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
+     * @param Plugin|null $owner The plugin that adds the hook
+     *
+     * @return bool false if the hook was added already
      */
-    public function addPreCloseHook(\Closure $hook) : void{
-        $this->preCloseHooks[] = $hook;
+    public function addPreCloseHook(\Closure $hook, ?Plugin $owner = null) : bool{
+        foreach($this->preCloseHooks as [$added]){
+            if($added === $hook){
+                return false;
+            }
+        }
+        $this->preCloseHooks[] = [$hook, $owner];
+        return true;
     }
 
     /**
@@ -116,14 +129,15 @@ final class InstanceManager{
      * @return bool false if the hook was not added
      */
     public function removePreCloseHook(\Closure $hook) : bool{
-        $key = array_search($hook, $this->preCloseHooks, true);
-        if($key === false){
-            return false;
+        $remaining = [];
+        foreach($this->preCloseHooks as $entry){
+            if($entry[0] !== $hook){
+                $remaining[] = $entry;
+            }
         }
-        $hooks = $this->preCloseHooks;
-        unset($hooks[$key]);
-        $this->preCloseHooks = array_values($hooks);
-        return true;
+        $removed = count($remaining) !== count($this->preCloseHooks);
+        $this->preCloseHooks = $remaining;
+        return $removed;
     }
 
     /** Starts listening to the worlds that load and unload, and the timer that closes the empty instances */
@@ -142,6 +156,10 @@ final class InstanceManager{
      */
     public function create(string $templateName) : World{
         $templateName = InstanceName::normalizeTemplate($templateName);
+        if(!$this->host->isEnabled()){
+            // The phase provider is registered on enable, and the worlds are gone on disable
+            throw InstanceCreateException::of(InstanceCreateException::LOAD_FAILED, $templateName, "the plugin is not enabled");
+        }
         if($this->templates->get($templateName) === null){
             throw InstanceCreateException::of(InstanceCreateException::TEMPLATE_NOT_FOUND, $templateName);
         }
@@ -159,8 +177,14 @@ final class InstanceManager{
             throw InstanceCreateException::of(InstanceCreateException::DIRECTORY_FAILED, $templateName, $e->getMessage(), $e);
         }
 
+        // A handler that throws cancels the creation: nothing is made yet, and the caller gets a reason, not the exception
         $event = new PhaseWorldInstancePreCreateEvent($templateName, $instanceName);
-        $event->call();
+        try{
+            $event->call();
+        }catch(\Throwable $e){
+            $this->host->getLogger()->logException($e);
+            throw InstanceCreateException::of(InstanceCreateException::CANCELLED, $templateName, "an event handler threw: " . $e->getMessage(), $e);
+        }
         if($event->isCancelled()){
             throw InstanceCreateException::of(InstanceCreateException::CANCELLED, $templateName);
         }
@@ -195,7 +219,12 @@ final class InstanceManager{
         // The world load event registered the instance already, this is for the case it did not
         $this->register($instanceName, $templateName);
 
-        (new PhaseWorldInstanceCreateEvent($world, $templateName))->call();
+        // The instance exists by now, so a handler that throws is logged and the creation still succeeds
+        try{
+            (new PhaseWorldInstanceCreateEvent($world, $templateName))->call();
+        }catch(\Throwable $e){
+            $this->host->getLogger()->logException($e);
+        }
         return $world;
     }
 
@@ -232,6 +261,10 @@ final class InstanceManager{
             }
         }
 
+        // The folder is never deleted under a world that is still loaded: its provider closing removes it later
+        if($this->host->getWorldByName($worldName) !== null){
+            return;
+        }
         $worldDir = $this->host->getWorldsPath() . $worldName;
         if(is_dir($worldDir)){
             $this->remover->delete($instanceName, $worldDir);
@@ -423,7 +456,16 @@ final class InstanceManager{
 
     private function runPreCloseHooks(World $world, InstanceCloseReason $reason) : void{
         $instanceName = basename($world->getFolderName());
-        foreach($this->preCloseHooks as $hook){
+        $active = [];
+        foreach($this->preCloseHooks as $entry){
+            [$hook, $owner] = $entry;
+            if($owner !== null && !$owner->isEnabled()){
+                continue; // dropped: its owner is disabled
+            }
+            $active[] = $entry;
+        }
+        $this->preCloseHooks = $active;
+        foreach($active as [$hook]){
             try{
                 $hook($world, $instanceName, $reason);
             }catch(\Throwable $e){

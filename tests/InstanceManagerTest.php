@@ -637,6 +637,81 @@ final class InstanceManagerTest extends TestCase{
         self::assertCount(2, $this->host->logged);
     }
 
+    public function testAThrowingPreCreateHandlerCancelsTheCreation() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "ok";
+        $this->listen(PhaseWorldInstancePreCreateEvent::class, static function() : void{ throw new \RuntimeException("boom"); });
+
+        $e = $this->createFailure($manager, "lobby");
+
+        self::assertSame(InstanceCreateException::CANCELLED, $e->getReason());
+        self::assertSame(0, $manager->count());
+        self::assertSame(["boom"], $this->host->logged);
+    }
+
+    public function testAThrowingCreateHandlerStillGivesTheInstance() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "ok";
+        $this->listen(PhaseWorldInstanceCreateEvent::class, static function() : void{ throw new \RuntimeException("boom"); });
+
+        $world = $manager->create("lobby");
+
+        self::assertSame($world, $manager->getWorld(basename($world->getFolderName())));
+        self::assertSame(["boom"], $this->host->logged);
+    }
+
+    public function testCreateFailsWhileThePluginIsDisabled() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "ok";
+        $this->host->enabled = false;
+
+        self::assertSame(InstanceCreateException::LOAD_FAILED, $this->createFailure($manager, "lobby")->getReason());
+    }
+
+    public function testTheSameHookIsAddedOnceAndRemovedOnce() : void{
+        $manager = $this->createManager();
+        $world = $this->openInstance($manager, "lobby#1");
+        $calls = 0;
+        $hook = function() use (&$calls) : void{ ++$calls; };
+
+        self::assertTrue($manager->addPreCloseHook($hook));
+        self::assertFalse($manager->addPreCloseHook($hook));
+        $manager->handleUnload($world, false, true);
+        self::assertSame(1, $calls);
+
+        self::assertTrue($manager->removePreCloseHook($hook));
+        self::assertFalse($manager->removePreCloseHook($hook));
+        $manager->handleUnload($world, false, true);
+        self::assertSame(1, $calls);
+    }
+
+    public function testAHookOfADisabledPluginIsSkippedAndDropped() : void{
+        $manager = $this->createManager();
+        $world = $this->openInstance($manager, "lobby#1");
+        $owner = $this->createStub(Plugin::class);
+        $owner->method("isEnabled")->willReturn(false);
+        $calls = 0;
+        $hook = function() use (&$calls) : void{ ++$calls; };
+        $manager->addPreCloseHook($hook, $owner);
+
+        $manager->handleUnload($world, false, true);
+
+        self::assertSame(0, $calls);
+        self::assertFalse($manager->removePreCloseHook($hook));
+    }
+
+    public function testRemoveKeepsTheFolderOfAWorldThatIsStillLoaded() : void{
+        $manager = $this->createManager();
+        $this->openInstance($manager, "lobby#1");
+        $dir = $this->worldsPath . ".phase_instance/lobby#1";
+        mkdir($dir);
+
+        $manager->remove("lobby#1");
+
+        self::assertSame(0, $manager->count());
+        self::assertDirectoryExists($dir);
+    }
+
     private function createFailure(InstanceManager $manager, string $template) : InstanceCreateException{
         try{
             $manager->create($template);

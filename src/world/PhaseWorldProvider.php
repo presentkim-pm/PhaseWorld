@@ -28,7 +28,8 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\world;
 
 use kim\present\phaseworld\data\TemplateData;
-use kim\present\phaseworld\PhaseWorld;
+use kim\present\phaseworld\instance\InstanceManager;
+use kim\present\phaseworld\template\TemplateRegistry;
 use pocketmine\world\format\io\ChunkData;
 use pocketmine\world\format\io\data\BaseNbtWorldData;
 use pocketmine\world\format\io\LoadedChunkData;
@@ -47,14 +48,15 @@ final class PhaseWorldProvider implements WritableWorldProvider{
 
     public function __construct(
         private readonly string $path,
-        private readonly PhaseWorld $plugin
+        private readonly TemplateRegistry $templates,
+        private readonly InstanceManager $instances
     ){
         $templateName = InstanceName::getTemplateName($path);
         if($templateName === null){
             throw new \RuntimeException("Invalid PhaseWorld path format: $path");
         }
 
-        $this->template = $this->plugin->getTemplate($templateName);
+        $this->template = $this->templates->get($templateName);
         if($this->template === null){
             throw new \RuntimeException("Template '$templateName' not loaded (requested by $path)");
         }
@@ -133,7 +135,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         }
         $this->closed = true;
 
-        $this->plugin->onInstanceWorldClosed(basename($this->path));
+        $this->instances->remove(basename($this->path));
     }
 
     /** @return \Generator<array{int, int}, LoadedChunkData, void, void> */

@@ -33,6 +33,8 @@ use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\command\PhaseWorldCommand;
 use kim\present\phaseworld\config\PhaseWorldConfig;
 use kim\present\phaseworld\data\TemplateData;
+use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
+use kim\present\phaseworld\event\PhaseWorldInstancePreCreateEvent;
 use kim\present\phaseworld\instance\InstanceCloseReason;
 use kim\present\phaseworld\instance\InstanceCreateException;
 use kim\present\phaseworld\instance\InstanceManager;
@@ -43,7 +45,10 @@ use kim\present\phaseworld\world\PhaseProviderEntry;
 use kim\present\utils\playsound\FeedbackPreferences;
 use kim\present\utils\playsound\FirstUseHints;
 use kim\present\utils\toast\ToastUtils;
+use pocketmine\event\EventPriority;
+use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\player\Player;
+use pocketmine\plugin\Plugin;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
@@ -84,7 +89,11 @@ final class PhaseWorld extends PluginBase{
 
     protected function onEnable() : void{
         // The provider comes first, so that a failure later on does not leave the plugin half enabled
-        if(PhaseProviderEntry::register($this->getServer()->getWorldManager()->getProviderManager(), $this)){
+        if(PhaseProviderEntry::register(
+            $this->getServer()->getWorldManager()->getProviderManager(),
+            $this->templates,
+            $this->instanceManager
+        )){
             $this->getLogger()->debug("Registered 'phase' world provider.");
         }
 
@@ -118,8 +127,14 @@ final class PhaseWorld extends PluginBase{
         $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
         $this->instanceManager->setJoiningCheck($joinFadeTracker->isJoining(...));
         $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
+        $this->getServer()->getPluginManager()->registerEvent(
+            PlayerQuitEvent::class,
+            $this->command->onPlayerQuit(...),
+            EventPriority::MONITOR,
+            $this
+        );
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
-        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...));
+        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...), $this);
         if($this->config->playerFeedbackToggle){
             FeedbackPreferences::registerCommand($this);
         }
@@ -182,24 +197,17 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Creates an instance of the template. The template name is not case-sensitive. Prefer this (or the world of
+     * Creates an instance of the template. The template name is not case-sensitive. A handler of
+     * {@link PhaseWorldInstancePreCreateEvent} that throws counts as cancelling it (logged, reason `cancelled`), one of
+     * {@link PhaseWorldInstanceCreateEvent} that throws is only logged. Prefer this (or the world of
      * {@link getInstanceWorld()}) over {@link createInstance()}: the name format of the world name differs from the
      * instance name (`template#id`), and this one tells why it failed.
      *
      * @throws InstanceCreateException if it could not be created, {@link InstanceCreateException::getReason()} tells why
+     *                                 (also while the plugin is not enabled)
      */
     public function createInstanceOrThrow(string $templateName) : World{
         return $this->instanceManager->create($templateName);
-    }
-
-    /**
-     * Makes the instance known. The plugin does this itself when an instance world is loaded (the world load event), so
-     * that instances loaded by another plugin with WorldManager::loadWorld() count as instances too.
-     *
-     * @internal
-     */
-    public function registerInstance(string $instanceName, string $templateName) : void{
-        $this->instanceManager->register($instanceName, $templateName);
     }
 
     /**
@@ -215,15 +223,6 @@ final class PhaseWorld extends PluginBase{
      */
     public function removeInstance(string $instanceName) : bool{
         return $this->instanceManager->discard($instanceName);
-    }
-
-    /**
-     * Called by the world provider when its world is unloaded: forgets the instance and deletes its folder
-     *
-     * @internal
-     */
-    public function onInstanceWorldClosed(string $instanceName) : void{
-        $this->instanceManager->remove($instanceName);
     }
 
     /**
@@ -245,10 +244,16 @@ final class PhaseWorld extends PluginBase{
      * An unload that another plugin forces with `unloadWorld($world, true)` after cancelling the event runs no hook,
      * only the {@link PhaseWorldInstanceCloseEvent} is called then.
      *
+     * The same closure object is added once. A hook that is given an owner is skipped and dropped once the owner is
+     * disabled, so pass your plugin to not leave a dead hook behind.
+     *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
+     * @param Plugin|null $owner The plugin that adds the hook
+     *
+     * @return bool false if the hook was added already
      */
-    public function addInstancePreCloseHook(\Closure $hook) : void{
-        $this->instanceManager->addPreCloseHook($hook);
+    public function addInstancePreCloseHook(\Closure $hook, ?Plugin $owner = null) : bool{
+        return $this->instanceManager->addPreCloseHook($hook, $owner);
     }
 
     /**
