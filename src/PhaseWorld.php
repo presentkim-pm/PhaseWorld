@@ -116,7 +116,9 @@ final class PhaseWorld extends PluginBase{
         $this->getServer()->getPluginManager()->registerEvents($joinFadeTracker, $this);
         $this->command = new PhaseWorldCommand($this, $joinFadeTracker);
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
-        FeedbackPreferences::registerCommand($this);
+        if($this->config->playerFeedbackToggle){
+            FeedbackPreferences::registerCommand($this);
+        }
     }
 
     protected function onDisable() : void{
@@ -232,6 +234,9 @@ final class PhaseWorld extends PluginBase{
 
     /** Shows the action bar hint only the first time the player sees it, in every plugin */
     public function showFirstUseHint(Player $player, string $id, string $messageKey) : void{
+        if(!$this->config->firstUseHint){
+            return;
+        }
         try{
             if(!FirstUseHints::once($player, "phaseworld." . $id)){
                 return;

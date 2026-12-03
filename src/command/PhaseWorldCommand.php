@@ -41,6 +41,7 @@ use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\PhaseWorld;
 use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
+use kim\present\utils\playsound\PlaySound;
 use kim\present\utils\toast\Toast;
 use pocketmine\command\CommandSender;
 use pocketmine\form\FormValidationException;
@@ -285,14 +286,14 @@ final class PhaseWorldCommand extends BaseCommand{
             },
             dangerous: true
         ));
-        FeedbackSounds::warn()->send($player);
+        $this->playSound($player, FeedbackSounds::warn());
     }
 
     private function closeInstance(CommandSender $sender, string $instanceName) : void{
         if($this->plugin->closeInstance($instanceName)){
             $this->sendMessage($sender, "phaseworld.command.close.success", [$instanceName]);
             if($sender instanceof Player){
-                FeedbackSounds::dispose()->send($sender);
+                $this->playSound($sender, FeedbackSounds::dispose());
             }
         }else{
             $this->sendFailure($sender, "phaseworld.command.close.failed", [$instanceName]);
@@ -316,7 +317,7 @@ final class PhaseWorldCommand extends BaseCommand{
 
         $this->sendMessage($sender, "phaseworld.command.create.success", [basename($worldName)]);
         if($sender instanceof Player){
-            FeedbackSounds::confirm()->send($sender);
+            $this->playSound($sender, FeedbackSounds::confirm());
         }
         $world = $this->plugin->getServer()->getWorldManager()->getWorldByName($worldName);
         if($sender instanceof Player && $world !== null){
@@ -415,7 +416,7 @@ final class PhaseWorldCommand extends BaseCommand{
             );
             $hintDelay = 0;
         }
-        FeedbackSounds::success()->send($player);
+        $this->playSound($player, FeedbackSounds::success());
         if($hintDelay === 0){
             $this->plugin->showFirstUseHint($player, "join", "phaseworld.hint.join");
             return;
@@ -427,6 +428,13 @@ final class PhaseWorldCommand extends BaseCommand{
         }), $hintDelay);
     }
 
+    /** Plays the feedback sound, unless `feedback-sound` is off in the config */
+    private function playSound(Player $player, PlaySound $sound) : void{
+        if($this->plugin->getPhaseConfig()->feedbackSound){
+            $sound->send($player);
+        }
+    }
+
     /**
      * Sends the message, with the error sound to a player
      *
@@ -435,7 +443,7 @@ final class PhaseWorldCommand extends BaseCommand{
     private function sendFailure(CommandSender $sender, string $key, array $params = []) : void{
         $this->sendMessage($sender, $key, $params);
         if($sender instanceof Player){
-            FeedbackSounds::error()->send($sender);
+            $this->playSound($sender, FeedbackSounds::error());
         }
     }
 }
