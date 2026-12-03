@@ -94,8 +94,10 @@ final class JoinFadeTracker implements Listener{
         $this->pending[$player->getId()] = $join;
 
         // The longest wait
-        $this->schedule(max(self::secondsToTicks(self::FADE_IN_SECONDS), self::secondsToTicks($this->maxWaitSeconds)),
-            fn() => $this->release($player, $join)
+        $this->scheduleRelease(
+            max(self::secondsToTicks(self::FADE_IN_SECONDS), self::secondsToTicks($this->maxWaitSeconds)),
+            $player,
+            $join
         );
         if($player->hasReceivedChunk($join->chunkX, $join->chunkZ)){
             $this->onChunkReady($player, $join); // e.g. the player was in the world already
@@ -140,7 +142,18 @@ final class JoinFadeTracker implements Listener{
             $this->release($player, $join);
             return;
         }
-        $this->schedule($wait, fn() => $this->release($player, $join));
+        $this->scheduleRelease($wait, $player, $join);
+    }
+
+    /** Releases the join later, the task does not keep a player who left in the meantime in memory */
+    private function scheduleRelease(int $delayTicks, Player $player, PendingJoin $join) : void{
+        $reference = \WeakReference::create($player);
+        $this->schedule($delayTicks, function() use ($reference, $join) : void{
+            $player = $reference->get();
+            if($player !== null){
+                $this->release($player, $join);
+            }
+        });
     }
 
     private function release(Player $player, PendingJoin $join) : void{
