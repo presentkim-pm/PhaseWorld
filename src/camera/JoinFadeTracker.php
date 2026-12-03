@@ -55,6 +55,9 @@ final class JoinFadeTracker implements Listener{
     /** @var array<int, PendingJoin> player id => the join that waits for its chunk */
     private array $pending = [];
 
+    /** @var array<string, int> world name => how many joins wait to arrive in it */
+    private array $joiningCounts = [];
+
     public function __construct(
         private readonly PhaseWorld $plugin,
         private readonly float $maxWaitSeconds
@@ -97,6 +100,7 @@ final class JoinFadeTracker implements Listener{
             $onArrived
         );
         $this->pending[$player->getId()] = $join;
+        $this->countJoining($join->worldName, 1);
         if(!$teleported){
             // Cancelled by another plugin: the normal release ends the fade at once. $onArrived is told the player did
             // not arrive, so a callback that only reacts to an arrival does nothing.
@@ -118,12 +122,7 @@ final class JoinFadeTracker implements Listener{
 
     /** Whether a player is on the way to the world, which then is not empty even if nobody is in it yet */
     public function isJoining(string $worldName) : bool{
-        foreach($this->pending as $join){
-            if($join->worldName === $worldName){
-                return true;
-            }
-        }
-        return false;
+        return isset($this->joiningCounts[$worldName]);
     }
 
     public function onPostChunkSend(PlayerPostChunkSendEvent $event) : void{
@@ -135,15 +134,40 @@ final class JoinFadeTracker implements Listener{
     }
 
     public function onPlayerQuit(PlayerQuitEvent $event) : void{
-        unset($this->pending[$event->getPlayer()->getId()]);
+        $this->drop($event->getPlayer());
     }
 
     /**
      * Forgets the pending join of the player. A new move replaces the previous one without a word: its fade is taken
-     * over by the new fade, and its callback is never called.
+     * over by the new fade, and its callback is dropped without being called.
      */
     private function cancel(Player $player) : void{
+        $this->drop($player);
+    }
+
+    /** Forgets the pending join of the player and lets go of its callback */
+    private function drop(Player $player) : void{
+        $join = $this->pending[$player->getId()] ?? null;
+        if($join === null){
+            return;
+        }
+        $join->onArrived = null;
+        $this->take($player, $join);
+    }
+
+    /** Removes the join from the pending ones */
+    private function take(Player $player, PendingJoin $join) : void{
         unset($this->pending[$player->getId()]);
+        $this->countJoining($join->worldName, -1);
+    }
+
+    private function countJoining(string $worldName, int $change) : void{
+        $count = ($this->joiningCounts[$worldName] ?? 0) + $change;
+        if($count > 0){
+            $this->joiningCounts[$worldName] = $count;
+        }else{
+            unset($this->joiningCounts[$worldName]);
+        }
     }
 
     private function onChunkReady(Player $player, PendingJoin $join) : void{
@@ -175,8 +199,10 @@ final class JoinFadeTracker implements Listener{
         if(($this->pending[$player->getId()] ?? null) !== $join){
             return; // released already, or replaced by a newer join
         }
-        unset($this->pending[$player->getId()]);
-        if(!$player->isConnected()){
+        $this->take($player, $join);
+        $onArrived = $join->onArrived;
+        $join->onArrived = null;
+        if(!$player->isConnected() || $onArrived === null){
             return;
         }
 
@@ -187,7 +213,7 @@ final class JoinFadeTracker implements Listener{
               ->stay(0.0)
               ->out(self::FADE_OUT_SECONDS)
               ->send();
-        ($join->onArrived)($player, $player->getWorld()->getFolderName() === $join->worldName);
+        $onArrived($player, $player->getWorld()->getFolderName() === $join->worldName);
     }
 
     /** @param \Closure() : void $task */

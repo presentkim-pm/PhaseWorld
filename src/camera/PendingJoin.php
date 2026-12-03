@@ -37,12 +37,20 @@ final class PendingJoin{
 
     public bool $releaseScheduled = false;
 
+    /**
+     * @var (\Closure(Player, bool) : void)|null Null once the join is dropped, so a callback that holds the player does
+     *                                           not keep them in memory
+     */
+    public ?\Closure $onArrived;
+
     /** @param \Closure(Player, bool) : void $onArrived */
     public function __construct(
         public readonly string $worldName,
         public readonly int $chunkX,
         public readonly int $chunkZ,
         public readonly int $startTick,
-        public readonly \Closure $onArrived
-    ){}
+        \Closure $onArrived
+    ){
+        $this->onArrived = $onArrived;
+    }
 }

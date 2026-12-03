@@ -36,6 +36,9 @@ use pocketmine\world\World;
 
 /** The chunks of a template world, read once and shared by every instance of it */
 final class TemplateData{
+    /** The most chunks remembered as missing when the cache has no limit */
+    private const MAX_MISSING = 65536;
+
     /**
      * Least recently used first
      *
@@ -45,7 +48,7 @@ final class TemplateData{
 
     /**
      * The chunks known not to exist, oldest first. They are kept apart so that they do not take the place of real
-     * chunks, and are limited by the same number.
+     * chunks, and are limited by the same number ({@link MAX_MISSING} when there is no limit).
      *
      * @var array<int, true> Index: World::chunkHash($x, $z)
      */
@@ -111,7 +114,9 @@ final class TemplateData{
         $chunk = $this->provider->loadChunk($x, $z)?->getData();
         if($chunk === null){
             $this->missing[$hash] = true;
-            if($this->maxChunks > 0 && count($this->missing) > $this->maxChunks){
+            // Without a limit the missing ones are capped anyway: they are only a few bytes each, and a player flying far
+            // out would otherwise grow the list for good
+            if(count($this->missing) > ($this->maxChunks > 0 ? $this->maxChunks : self::MAX_MISSING)){
                 unset($this->missing[array_key_first($this->missing)]);
             }
             return null;
