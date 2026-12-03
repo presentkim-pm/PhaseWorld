@@ -238,7 +238,7 @@ final class PhaseWorldCommand extends BaseCommand{
     /** @param array<int|string, mixed> $args */
     private function executeJoin(CommandSender $sender, array $args, Overload $overload) : bool{
         if(!$sender instanceof Player){
-            $this->sendMessage($sender, "phaseworld.command.onlyPlayer");
+            $this->sendMessage($sender, "commands.generic.onlyPlayer");
             return true;
         }
 
