@@ -39,6 +39,7 @@ use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\libasynform\SimpleForm;
 use kim\present\phaseworld\camera\JoinFadeTracker;
 use kim\present\phaseworld\instance\InstanceCloseReason;
+use kim\present\phaseworld\instance\InstanceCreateException;
 use kim\present\phaseworld\PhaseWorld;
 use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
@@ -230,13 +231,7 @@ final class PhaseWorldCommand extends BaseCommand{
             return true;
         }
 
-        $templateName = strtolower($name);
-        if($this->plugin->getTemplate($templateName) === null){
-            $this->sendFailure($sender, "phaseworld.command.create.notFound", [$templateName]);
-            return true;
-        }
-
-        $this->createInstance($sender, $templateName);
+        $this->createInstance($sender, $name);
         return true;
     }
 
@@ -315,7 +310,10 @@ final class PhaseWorldCommand extends BaseCommand{
             // Without a name, a player closes the instance they are in
             $world = $sender instanceof Player ? $sender->getWorld() : null;
             if($world === null || $this->plugin->getInstanceWorld($world->getFolderName()) !== $world){
-                $this->sendFailure($sender, "phaseworld.command.close.usage");
+                $this->sendFailure(
+                    $sender,
+                    $sender instanceof Player ? "phaseworld.command.close.notInInstance" : "phaseworld.command.close.usage"
+                );
                 return true;
             }
             $instanceName = basename($world->getFolderName());
@@ -377,33 +375,82 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @param array<int|string, mixed> $args */
     private function executeReload(CommandSender $sender, array $args, Overload $overload) : bool{
-        $loaded = $this->plugin->loadTemplatesFromDirectory($this->plugin->getDataFolder() . "templates/");
-        $this->sendMessage($sender, "phaseworld.command.reload.success", [$loaded]);
+        $result = $this->plugin->reloadTemplates();
+        $lines = [
+            "loaded" => $result->loaded,
+            "refreshed" => $result->refreshed,
+            "removed" => $result->removed,
+            "keptInUse" => $result->keptInUse,
+            "skipped" => $result->skipped
+        ];
+
+        $reported = false;
+        foreach($lines as $key => $names){
+            if(count($names) === 0){
+                continue;
+            }
+            $reported = true;
+            $this->sendMessage($sender, "phaseworld.command.reload.$key", [count($names), implode(", ", $names)]);
+        }
+        if(!$reported){
+            $this->sendMessage($sender, "phaseworld.command.reload.unchanged");
+        }
+        if($sender instanceof Player){
+            $this->playSound($sender, count($result->skipped) > 0 ? FeedbackSounds::error() : FeedbackSounds::success());
+        }
         return true;
     }
 
     /** Creates an instance of the template, and moves the sender into it if it is a player */
     private function createInstance(CommandSender $sender, string $templateName) : void{
-        $worldName = $this->plugin->createInstance($templateName);
-        if($worldName === null){
-            $this->sendFailure($sender, "phaseworld.command.create.failed", [$templateName]);
+        try{
+            $world = $this->plugin->createInstanceOrThrow($templateName);
+        }catch(InstanceCreateException $e){
+            $this->sendCreateFailure($sender, $e);
             return;
         }
 
-        $this->sendMessage($sender, "phaseworld.command.create.success", [basename($worldName)]);
+        $this->sendMessage($sender, "phaseworld.command.create.success", [basename($world->getFolderName())]);
         if($sender instanceof Player){
             $this->playSound($sender, FeedbackSounds::confirm());
-        }
-        $world = $this->plugin->getServer()->getWorldManager()->getWorldByName($worldName);
-        if($sender instanceof Player && $world !== null){
             $this->teleportToInstance($sender, $world);
         }
     }
 
-    public function sendTemplateListForm(Player $player) : void{
-        Await::f2c(function() use ($player){
-            $templateNames = array_keys($this->plugin->getTemplates());
+    /** Tells why the instance could not be created, the details of the folder and load failures are in the log */
+    private function sendCreateFailure(CommandSender $sender, InstanceCreateException $e) : void{
+        $templateName = $e->getTemplateName();
+        switch($e->getReason()){
+            case InstanceCreateException::TEMPLATE_NOT_FOUND:
+                $this->sendFailure($sender, "phaseworld.command.create.notFound", [$templateName]);
+                break;
+            case InstanceCreateException::LIMIT_REACHED:
+                $this->sendFailure($sender, "phaseworld.command.create.failed.limit", [
+                    $this->plugin->getPhaseConfig()->maxInstances
+                ]);
+                break;
+            case InstanceCreateException::CANCELLED:
+                $this->sendFailure($sender, "phaseworld.command.create.failed.cancelled", [$templateName]);
+                break;
+            case InstanceCreateException::DIRECTORY_FAILED:
+                $this->plugin->getLogger()->warning($e->getMessage());
+                $this->sendFailure($sender, "phaseworld.command.create.failed.directory", [$templateName]);
+                break;
+            default:
+                $this->plugin->getLogger()->warning($e->getMessage());
+                $this->sendFailure($sender, "phaseworld.command.create.failed.load", [$templateName]);
+        }
+    }
 
+    public function sendTemplateListForm(Player $player) : void{
+        $templateNames = array_keys($this->plugin->getTemplates());
+        if(count($templateNames) === 0){
+            $folder = str_replace($this->plugin->getServer()->getDataPath(), "", $this->plugin->getDataFolder());
+            $this->sendFailure($player, "phaseworld.form.create.empty", [$folder . "templates", $this->getName()]);
+            return;
+        }
+
+        Await::f2c(function() use ($player, $templateNames){
             $form = SimpleForm::create(
                 $this->getMessage("phaseworld.form.create.title", [], $player),
                 $this->getMessage("phaseworld.form.create.content", [], $player)
@@ -420,8 +467,13 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     public function sendInstanceListForm(Player $player) : void{
-        Await::f2c(function() use ($player){
-            $instanceNames = $this->plugin->getInstanceNames();
+        $instanceNames = $this->plugin->getInstanceNames();
+        if(count($instanceNames) === 0){
+            $this->sendFailure($player, "phaseworld.form.join.empty", [$this->getName()]);
+            return;
+        }
+
+        Await::f2c(function() use ($player, $instanceNames){
 
             $form = SimpleForm::create(
                 $this->getMessage("phaseworld.form.join.title", [], $player),
