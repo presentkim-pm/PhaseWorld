@@ -67,6 +67,9 @@ final class PhaseWorld extends PluginBase{
 
     private ?PhaseWorldCommand $command = null;
 
+    /** @var (\Closure(World, string, InstanceCloseReason) : void)|null The hook that tells the players of a closing instance */
+    private ?\Closure $ownCloseHook = null;
+
     protected function onLoad() : void{
         self::setInstance($this);
 
@@ -136,7 +139,8 @@ final class PhaseWorld extends PluginBase{
         $this->getServer()->getCommandMap()->register($this->getName(), $this->command);
         // Without an owner: this plugin is disabled already while onDisable() closes the instances, and the players
         // in them are still told why they are moved
-        $this->addInstancePreCloseHook($this->command->onInstanceClosing(...));
+        $this->ownCloseHook = $this->command->onInstanceClosing(...);
+        $this->addInstancePreCloseHook($this->ownCloseHook);
         if($this->config->playerFeedbackToggle){
             FeedbackPreferences::registerCommand($this);
         }
@@ -151,6 +155,11 @@ final class PhaseWorld extends PluginBase{
             $this->getLogger()->logException($e);
         }finally{
             $this->templates->closeAll();
+            // The hook has no owner, so it is removed here, or enabling the plugin again would add a second one
+            if($this->ownCloseHook !== null){
+                $this->removeInstancePreCloseHook($this->ownCloseHook);
+                $this->ownCloseHook = null;
+            }
         }
     }
 
@@ -228,7 +237,9 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Unloads the instance world, which moves the players in it to the default world and deletes the instance.
+     * Unloads the instance world and deletes the instance. The players who moved in with /phaseworld are moved back to
+     * where they were by the hook of this plugin; PocketMine moves the others to the default world, unless a pre-close
+     * hook of yours moved them first.
      *
      * @param string $instanceName The instance name (`template#id`); a world name with the
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
@@ -247,7 +258,8 @@ final class PhaseWorld extends PluginBase{
      * only the {@link PhaseWorldInstanceCloseEvent} is called then.
      *
      * The same closure object is added once. A hook that is given an owner is skipped and dropped once the owner is
-     * disabled, so pass your plugin to not leave a dead hook behind.
+     * disabled, so pass your plugin to not leave a dead hook behind. Add the hook in onEnable(): a dropped hook does not
+     * come back when its owner is enabled again.
      *
      * @param \Closure(World, string, InstanceCloseReason) : void $hook The world, the instance name and why it closes
      * @param Plugin|null $owner The plugin that adds the hook

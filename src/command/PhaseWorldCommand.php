@@ -80,6 +80,13 @@ final class PhaseWorldCommand extends BaseCommand{
     /** @var \WeakMap<Player, Position> Where each player was before they moved into an instance */
     private \WeakMap $returnPoints;
 
+    /**
+     * @var \WeakMap<Player, string> The folder name of the instance each player last moved into with this command. Only
+     *                               they get the notice when it closes: the players other plugins move into instances
+     *                               are left to those plugins.
+     */
+    private \WeakMap $joinedInstances;
+
     /** Who is closing an instance with the command right now, they know already, so they get no notice */
     private ?Player $closer = null;
 
@@ -90,6 +97,7 @@ final class PhaseWorldCommand extends BaseCommand{
         private readonly JoinFadeTracker $joinFadeTracker
     ){
         $this->returnPoints = new \WeakMap();
+        $this->joinedInstances = new \WeakMap();
         $config = $plugin->getPhaseConfig();
         $this->createLimiter = new CreateLimiter($config->maxInstancesPerPlayer, $config->createCooldown);
         parent::__construct(
@@ -175,13 +183,19 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     /**
-     * Tells the players in an instance that it is closing and moves them out first, like /phaseworld leave does. When
-     * the plugin is disabled they are only told: the server moves them while it unloads the world.
+     * Tells the players who moved into the instance with this command that it is closing and moves them out first, like
+     * /phaseworld leave does. When the plugin is disabled they are only told: the server moves them while it unloads the
+     * world. Players that another plugin moved in get nothing from here, that plugin decides what they see.
      */
     public function onInstanceClosing(World $world, string $instanceName, InstanceCloseReason $reason) : void{
-        $this->createLimiter->forget($world->getFolderName());
+        $folderName = $world->getFolderName();
+        $this->createLimiter->forget($folderName);
         $disabling = $reason === InstanceCloseReason::PLUGIN_DISABLE;
         foreach($world->getPlayers() as $player){
+            if(($this->joinedInstances[$player] ?? null) !== $folderName){
+                continue;
+            }
+            unset($this->joinedInstances[$player]);
             $key = ClosingNotice::keyFor(
                 $disabling,
                 $player === $this->closer,
@@ -337,7 +351,7 @@ final class PhaseWorldCommand extends BaseCommand{
             if(!$this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint)){
                 return false; // cancelled by another plugin, the return point is kept for the next try
             }
-            unset($this->returnPoints[$player]);
+            unset($this->returnPoints[$player], $this->joinedInstances[$player]);
             return true;
         }
 
@@ -348,7 +362,7 @@ final class PhaseWorldCommand extends BaseCommand{
         if(!$this->joinFadeTracker->teleport($player, $default, $onArrived)){
             return false;
         }
-        unset($this->returnPoints[$player]);
+        unset($this->returnPoints[$player], $this->joinedInstances[$player]);
         return true;
     }
 
@@ -636,6 +650,7 @@ final class PhaseWorldCommand extends BaseCommand{
         if($from !== null){
             $this->returnPoints[$player] = $from;
         }
+        $this->joinedInstances[$player] = $world->getFolderName();
     }
 
     /**

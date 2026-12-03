@@ -78,8 +78,8 @@ is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
   (not the one the player is in). A player who is in the instance already gets a message instead.
 * `/phaseworld leave`: Leave the instance you are in without closing it. You go back to where you were before you moved
   into an instance, or to the spawn of the default world if that world is gone.
-* `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players in it are told and moved
-  out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a
+* `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players who moved in with
+  `create` or `join` are told and moved out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a
   form (a warning sound when it opens, a dispose sound when the instance is closed). The console only gets the command
   to confirm it, and `/phaseworld close <instance> confirm` closes it at once, for the console and for players alike.
   There is no owner of an instance: whoever has the `close` permission can close any instance.
@@ -123,7 +123,7 @@ The client auto-completes the sub commands, the template names and the instance 
 
 #### Joining
 
-When a player joins an instance, the camera fades out and stays dark until the chunk the player arrives in is sent
+When a player joins an instance with `/phaseworld create` or `/phaseworld join`, the camera fades out and stays dark until the chunk the player arrives in is sent
 (`PlayerPostChunkSendEvent`), then the fade is released and the success sound plays (at once without CameraAPI). If the
 chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
 
@@ -239,16 +239,18 @@ instance are touched (the count of skipped folders is logged), and a folder that
 the next start. To close an instance yourself:
 
 ```php
-// Unloads the world and deletes the instance folder. The players are moved out first, back to where they were, or to
-// the default world
+// Unloads the world and deletes the instance folder. PocketMine moves the players in it to the default world, unless a
+// pre-close hook moved them first
 $plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such instance or the unload was cancelled
 
 // The world of an instance, or null
 $world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 ```
 
-When an instance is closed with the command or `closeInstance()`, the hook of the plugin moves the players back to where
-they were before and tells them. When another plugin unloads it, PocketMine moves the players to the default world.
+PhaseWorld only looks after the players who moved into the instance with `/phaseworld create` or `/phaseworld join`:
+however the instance is closed, its own hook tells them and moves them back to where they were before. It does nothing
+for the players your plugin moved into an instance, so they see only what your plugin shows them; without a hook of
+yours PocketMine moves them to the default world when the world is unloaded.
 
 To tell the players or move them away before the world is unloaded, add a hook of your own. It runs when an instance is
 about to be unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or
