@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.8.0 (2026-12-03)
+
+### 🔄 Changes
+- The closing notice and the move out of a closing instance are only for the players who moved in with
+  `/phaseworld create` or `/phaseworld join`. The players another plugin moved into an instance get nothing from
+  PhaseWorld, so that plugin decides what they see (PocketMine moves them to the default world on unload).
+
+### 🐛 Fixes
+- Enabling the plugin again no longer adds its own pre-close hook a second time.
+
+### 📝 Docs
+- `closeInstance()` and `addInstancePreCloseHook()` describe who is moved and that a hook is added in `onEnable()`.
+
 ## 2.7.3 (2026-12-03)
 
 ### 🐛 Fixes
