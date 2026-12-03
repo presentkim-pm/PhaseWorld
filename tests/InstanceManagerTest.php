@@ -5,21 +5,41 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\tests;
 
 use kim\present\phaseworld\config\PhaseWorldConfig;
+use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
+use kim\present\phaseworld\event\PhaseWorldInstancePreCreateEvent;
 use kim\present\phaseworld\instance\InstanceCloseReason;
+use kim\present\phaseworld\instance\InstanceCreateException;
 use kim\present\phaseworld\instance\InstanceHost;
 use kim\present\phaseworld\instance\InstanceManager;
 use kim\present\phaseworld\task\AsyncDirectoryDeleteTask;
 use kim\present\phaseworld\template\TemplateRegistry;
+use kim\present\phaseworld\world\InstanceName;
+use kim\present\phaseworld\world\PhaseWorldProvider;
 use PHPUnit\Framework\TestCase;
 use pocketmine\event\Event;
+use pocketmine\event\EventPriority;
+use pocketmine\event\HandlerListManager;
+use pocketmine\event\RegisteredListener;
+use pocketmine\event\world\WorldLoadEvent;
+use pocketmine\plugin\Plugin;
+use pocketmine\timings\TimingsHandler;
+use pocketmine\world\format\io\data\BedrockWorldData;
+use pocketmine\world\format\io\LoadedChunkData;
+use pocketmine\world\format\io\WorldProvider;
 use pocketmine\world\format\io\WorldProviderManager;
+use pocketmine\world\format\io\WorldProviderManagerEntry;
+use pocketmine\world\format\io\WritableWorldProvider;
 use pocketmine\world\World;
+use pocketmine\world\WorldCreationOptions;
 
 /** The instance manager runs against a fake host, so no server is needed */
 final class InstanceManagerTest extends TestCase{
     private string $worldsPath;
     private FakeInstanceHost $host;
     private int $changes = 0;
+
+    /** @var list<array{RegisteredListener<*>, class-string<Event>}> */
+    private array $listeners = [];
 
     protected function setUp() : void{
         $this->worldsPath = sys_get_temp_dir() . "/phaseworld-manager-" . bin2hex(random_bytes(6)) . "/";
@@ -29,18 +49,91 @@ final class InstanceManagerTest extends TestCase{
     }
 
     protected function tearDown() : void{
+        foreach($this->listeners as [$listener, $eventClass]){
+            HandlerListManager::global()->getListFor($eventClass)->unregister($listener);
+        }
+        $this->listeners = [];
         AsyncDirectoryDeleteTask::deleteDirectory(rtrim($this->worldsPath, "/"));
     }
 
-    private function createManager(float $emptyTimeout = 0.0) : InstanceManager{
-        $registry = new TemplateRegistry($this->host->getLogger(), new WorldProviderManager());
-        $manager = new InstanceManager($this->host, $registry, new PhaseWorldConfig(emptyInstanceTimeout: $emptyTimeout));
+    /** @param list<string> $templates The names of the templates that are loaded */
+    private function createManager(float $emptyTimeout = 0.0, array $templates = [], int $maxInstances = 0) : InstanceManager{
+        $registry = $this->createRegistry($templates);
+        $manager = new InstanceManager(
+            $this->host,
+            $registry,
+            new PhaseWorldConfig(maxInstances: $maxInstances, emptyInstanceTimeout: $emptyTimeout)
+        );
         $manager->setChangeListener(function() : void{ ++$this->changes; });
         $this->host->manager = $manager;
         return $manager;
     }
 
-    private static function makeWorld(string $folderName) : World{
+    /** @param list<string> $templates */
+    private function createRegistry(array $templates) : TemplateRegistry{
+        $entry = new class extends WorldProviderManagerEntry{
+            public function __construct(){
+                parent::__construct(static fn(string $path) : bool => is_file($path . "/level.dat"));
+            }
+
+            public function fromPath(string $path, \Logger $logger) : WorldProvider{
+                return new class($path) implements WorldProvider{
+                    public function __construct(private readonly string $path){}
+
+                    public function getPath() : string{ return $this->path; }
+
+                    public function getWorldMinY() : int{ return 0; }
+
+                    public function getWorldMaxY() : int{ return 256; }
+
+                    public function loadChunk(int $chunkX, int $chunkZ) : ?LoadedChunkData{ return null; }
+
+                    public function doGarbageCollection() : void{}
+
+                    public function getWorldData() : \pocketmine\world\format\io\WorldData{
+                        return new BedrockWorldData($this->path . "/level.dat");
+                    }
+
+                    public function close() : void{}
+
+                    public function getAllChunks(bool $skipCorrupted = false, ?\Logger $logger = null) : \Generator{
+                        yield from [];
+                    }
+
+                    public function calculateChunkCount() : int{ return 0; }
+                };
+            }
+        };
+        $providers = new WorldProviderManager();
+        $providers->addProvider($entry, "fake");
+        $registry = new TemplateRegistry($this->host->getLogger(), $providers);
+        foreach($templates as $name){
+            $dir = $this->worldsPath . "templates/" . $name;
+            mkdir($dir, 0777, true);
+            BedrockWorldData::generate($dir, $name, new WorldCreationOptions());
+            self::assertTrue($registry->load($name, $dir));
+        }
+        return $registry;
+    }
+
+    /**
+     * @template TEvent of Event
+     * @param class-string<TEvent>    $eventClass
+     * @param \Closure(TEvent) : void $handler
+     */
+    private function listen(string $eventClass, \Closure $handler) : void{
+        $listener = new RegisteredListener(
+            $handler,
+            EventPriority::NORMAL,
+            self::createStub(Plugin::class),
+            true,
+            new TimingsHandler("phaseworld-test")
+        );
+        HandlerListManager::global()->getListFor($eventClass)->register($listener);
+        $this->listeners[] = [$listener, $eventClass];
+    }
+
+    public static function makeWorld(string $folderName) : World{
         $class = new \ReflectionClass(World::class);
         $world = $class->newInstanceWithoutConstructor();
         $class->getProperty("folderName")->setValue($world, $folderName);
@@ -273,6 +366,232 @@ final class InstanceManagerTest extends TestCase{
 
         self::assertNull($this->host->repeating);
     }
+
+    public function testCreateOfAnUnknownTemplateIsRefused() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+
+        self::assertSame(InstanceCreateException::TEMPLATE_NOT_FOUND, $this->createFailure($manager, "arena")->getReason());
+        self::assertSame(0, $manager->count());
+    }
+
+    public function testCreateOverTheLimitIsRefused() : void{
+        $manager = $this->createManager(templates: ["lobby"], maxInstances: 1);
+        $manager->register("lobby#1", "lobby");
+
+        self::assertSame(InstanceCreateException::LIMIT_REACHED, $this->createFailure($manager, "lobby")->getReason());
+        self::assertSame(1, $manager->count());
+        self::assertSame([], glob($this->worldsPath . ".phase_instance/*") ?: []);
+    }
+
+    public function testCancelledPreCreateEventMakesNoFolder() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->listen(PhaseWorldInstancePreCreateEvent::class, static function(PhaseWorldInstancePreCreateEvent $event) : void{
+            $event->cancel();
+        });
+
+        self::assertSame(InstanceCreateException::CANCELLED, $this->createFailure($manager, "lobby")->getReason());
+        self::assertSame([], glob($this->worldsPath . ".phase_instance/*") ?: []);
+        self::assertSame(0, $this->host->loadCalls);
+    }
+
+    public function testCreateWhoseLoadFailsForgetsTheInstanceAndDeletesTheFolder() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "fail";
+
+        $e = $this->createFailure($manager, "lobby");
+
+        self::assertSame(InstanceCreateException::LOAD_FAILED, $e->getReason());
+        self::assertSame(0, $manager->count());
+        self::assertSame(0, $this->changes);
+        self::assertSame([], glob($this->worldsPath . ".phase_instance/*") ?: []);
+    }
+
+    public function testCreateWhoseLoadThrowsKeepsTheCause() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "throw";
+
+        $e = $this->createFailure($manager, "lobby");
+
+        self::assertSame(InstanceCreateException::LOAD_FAILED, $e->getReason());
+        self::assertInstanceOf(\RuntimeException::class, $e->getPrevious());
+        self::assertSame(0, $manager->count());
+        self::assertSame([], glob($this->worldsPath . ".phase_instance/*") ?: []);
+    }
+
+    public function testCreateWhoseWorldIsMissingAfterTheLoadFails() : void{
+        $manager = $this->createManager(templates: ["lobby"]);
+        $this->host->loadMode = "ghost";
+
+        self::assertSame(InstanceCreateException::LOAD_FAILED, $this->createFailure($manager, "lobby")->getReason());
+        self::assertSame(0, $manager->count());
+        self::assertSame([], glob($this->worldsPath . ".phase_instance/*") ?: []);
+    }
+
+    public function testCreateRegistersTheInstanceAndTurnsTheAutosaveOff() : void{
+        $manager = $this->createManager(templates: ["Lobby"]);
+        $this->host->loadMode = "ok";
+        $created = [];
+        $this->listen(PhaseWorldInstanceCreateEvent::class, function(PhaseWorldInstanceCreateEvent $event) use (&$created) : void{
+            $created[] = $event->getTemplateName();
+        });
+
+        $world = $manager->create("LOBBY");
+
+        self::assertFalse($world->getAutoSave());
+        self::assertSame(1, $manager->count());
+        self::assertSame($world, $manager->getWorld(basename($world->getFolderName())));
+        self::assertSame(["lobby"], array_values($manager->all()));
+        self::assertSame(["lobby"], $created);
+        self::assertSame(1, $this->changes);
+    }
+
+    public function testCreateOfANumericTemplateName() : void{
+        $manager = $this->createManager(templates: ["123"]);
+        $this->host->loadMode = "ok";
+
+        $world = $manager->create("123");
+
+        self::assertTrue($manager->isTemplateInUse("123"));
+        self::assertSame("123", InstanceName::getTemplateName($world->getFolderName()));
+    }
+
+    public function testRegisterNormalizesTheTemplateName() : void{
+        $manager = $this->createManager();
+        $manager->register("Lobby#1", "Lobby");
+
+        self::assertTrue($manager->isTemplateInUse("lobby"));
+    }
+
+    public function testWorldLoadEventRegistersAnInstanceOfThePhaseProvider() : void{
+        $manager = $this->createManager();
+        $manager->start();
+        $handler = $this->host->listeners[WorldLoadEvent::class] ?? null;
+        self::assertNotNull($handler);
+
+        $instanceName = InstanceName::generate("lobby");
+        $handler(new WorldLoadEvent(self::makePhaseWorld($instanceName)));
+        $plain = self::makeWorld("world");
+        (new \ReflectionProperty(World::class, "provider"))->setValue($plain, self::createStub(WritableWorldProvider::class));
+        $handler(new WorldLoadEvent($plain));
+
+        self::assertSame([$instanceName], $manager->getNames());
+        self::assertSame(1, $this->changes);
+    }
+
+    public function testCleanupStaleDeletesOnlyTheFoldersOfThisPlugin() : void{
+        $manager = $this->createManager();
+        $base = $this->worldsPath . ".phase_instance/";
+        $empty = InstanceName::generate("lobby");
+        $full = InstanceName::generate("arena");
+        $live = InstanceName::generate("lobby");
+        mkdir($base . $empty);
+        mkdir($base . $full);
+        file_put_contents($base . $full . "/level.dat", "x");
+        mkdir($base . $live);
+        mkdir($base . "custom");
+        mkdir($base . "custom#xyz");
+        $manager->register($live, "lobby");
+
+        $manager->cleanupStale();
+
+        self::assertDirectoryDoesNotExist($base . $empty);
+        self::assertDirectoryExists($base . $live);
+        self::assertDirectoryExists($base . "custom");
+        self::assertDirectoryExists($base . "custom#xyz");
+        // The folder with files waits for the background task, which is one task for all of them
+        self::assertDirectoryExists($base . $full);
+        self::assertCount(1, $this->host->deleteTasks);
+        $this->host->deleteTasks[0]->onRun();
+        $this->host->deleteTasks[0]->onCompletion();
+        self::assertDirectoryDoesNotExist($base . $full);
+    }
+
+    public function testCleanupStaleBatchesTheFoldersWithFilesInOneTask() : void{
+        $manager = $this->createManager();
+        $base = $this->worldsPath . ".phase_instance/";
+        $names = [InstanceName::generate("lobby"), InstanceName::generate("lobby"), InstanceName::generate("arena")];
+        foreach($names as $name){
+            mkdir($base . $name);
+            file_put_contents($base . $name . "/level.dat", "x");
+        }
+
+        $manager->cleanupStale();
+
+        self::assertCount(1, $this->host->deleteTasks);
+        $this->host->deleteTasks[0]->onRun();
+        $this->host->deleteTasks[0]->onCompletion();
+        foreach($names as $name){
+            self::assertDirectoryDoesNotExist($base . $name);
+        }
+    }
+
+    public function testEmptyInstanceWaitsAnotherTimeoutAfterACancelledClose() : void{
+        $manager = $this->createManager(30.0);
+        $manager->start();
+        $this->openInstance($manager, "lobby#1");
+        $this->host->cancelUnloads = true;
+
+        $this->host->tick = 600;
+        $this->host->runRepeating();
+        self::assertSame(1, $this->host->unloadCalls);
+
+        // The count restarted, so the next checks do not try again until the timeout is over
+        $this->host->tick = 620;
+        $this->host->runRepeating();
+        $this->host->tick = 1199;
+        $this->host->runRepeating();
+        self::assertSame(1, $this->host->unloadCalls);
+
+        $this->host->tick = 1200;
+        $this->host->runRepeating();
+        self::assertSame(2, $this->host->unloadCalls);
+        self::assertSame(1, $manager->count());
+    }
+
+    public function testInstanceWithoutAWorldIsForgottenByTheTimer() : void{
+        $manager = $this->createManager(30.0);
+        $manager->start();
+        $manager->register("lobby#1", "lobby");
+        $this->changes = 0;
+
+        $this->host->tick = 20;
+        $this->host->runRepeating();
+
+        self::assertSame(0, $manager->count());
+        self::assertSame(1, $this->changes);
+        self::assertCount(1, $this->host->logged);
+        self::assertFalse($manager->isTemplateInUse("lobby"));
+    }
+
+    public function testCloseAllForgetsAnInstanceWhoseUnloadThrew() : void{
+        $manager = $this->createManager();
+        $this->openInstance($manager, "lobby#1");
+        $this->openInstance($manager, "lobby#2");
+        $this->host->throwOnUnload = true;
+
+        $manager->closeAll(InstanceCloseReason::PLUGIN_DISABLE);
+
+        self::assertSame(0, $manager->count());
+        self::assertCount(2, $this->host->logged);
+    }
+
+    private function createFailure(InstanceManager $manager, string $template) : InstanceCreateException{
+        try{
+            $manager->create($template);
+        }catch(InstanceCreateException $e){
+            return $e;
+        }
+        self::fail("The instance was created");
+    }
+
+    private static function makePhaseWorld(string $instanceName) : World{
+        $world = self::makeWorld(".phase_instance/" . $instanceName);
+        $providerClass = new \ReflectionClass(PhaseWorldProvider::class);
+        $provider = $providerClass->newInstanceWithoutConstructor();
+        $providerClass->getProperty("path")->setValue($provider, "/worlds/.phase_instance/" . $instanceName);
+        (new \ReflectionProperty(World::class, "provider"))->setValue($world, $provider);
+        return $world;
+    }
 }
 
 /** @internal the host of the tests: nothing runs on a server */
@@ -280,6 +599,15 @@ final class FakeInstanceHost implements InstanceHost{
     public int $tick = 0;
     public bool $enabled = true;
     public bool $cancelUnloads = false;
+    public bool $throwOnUnload = false;
+    public int $unloadCalls = 0;
+    public int $loadCalls = 0;
+
+    /** What loadWorld() does: "fail" returns false, "throw" throws, "ghost" says true without a world, "ok" loads it */
+    public string $loadMode = "fail";
+
+    /** @var array<string, \Closure> */
+    public array $listeners = [];
     public ?InstanceManager $manager = null;
 
     /** @var array<string, World> */
@@ -342,10 +670,27 @@ final class FakeInstanceHost implements InstanceHost{
 
     public function getWorldByName(string $worldName) : ?World{ return $this->worlds[$worldName] ?? null; }
 
-    public function loadWorld(string $worldName) : bool{ return false; }
+    public function loadWorld(string $worldName) : bool{
+        ++$this->loadCalls;
+        switch($this->loadMode){
+            case "throw":
+                throw new \RuntimeException("cannot load");
+            case "ghost":
+                return true;
+            case "ok":
+                $this->worlds[$worldName] = InstanceManagerTest::makeWorld($worldName);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     /** Like WorldManager: the event is called first, and a cancelled one stops the unload unless it is forced */
     public function unloadWorld(World $world, bool $force) : bool{
+        ++$this->unloadCalls;
+        if($this->throwOnUnload){
+            throw new \RuntimeException("cannot unload");
+        }
         $this->manager?->handleUnload($world, $this->cancelUnloads, true);
         if($this->cancelUnloads && !$force){
             return false;
@@ -359,7 +704,7 @@ final class FakeInstanceHost implements InstanceHost{
 
     public function getLoadedWorlds() : array{ return array_values($this->worlds); }
 
-    public function listen(string $eventClass, \Closure $handler) : void{}
+    public function listen(string $eventClass, \Closure $handler) : void{ $this->listeners[$eventClass] = $handler; }
 
     public function scheduleRepeating(\Closure $task, int $intervalTicks) : void{ $this->repeating = $task; }
 
