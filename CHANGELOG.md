@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.7.0 (2026-12-03)
+
+### ✨ New features
+- `max-instances-per-player` and `create-cooldown` limit what one player can make with `/phaseworld create`. Both are
+  off by default and only the command is bound by them.
+- `/phaseworld reload force` opens every template without open instances again, and `PhaseWorld::reloadTemplates()` takes
+  a `$force` argument.
+- A key that is not known in `config.yml` is warned about with the closest known key, and the settings in effect are
+  logged in one line on start.
+
+### 🔄 Changes
+- `reload` sees a change in the files of `db/` or `region/` too, not only in `level.dat`.
+- The usage and hint messages take the command name, the list tells how to join only to a player who may join, the join
+  form leaves out the instance the player is in, and an instance without an id is shown by its whole name.
+- The stale instance folders with files are deleted in one background task.
+
+### 🐛 Fixes
+- A template folder named with digits only (e.g. `123`) no longer breaks `reload` with a `TypeError`.
+- `closeAll()` forgets an instance whose unload threw, and the empty instance timer forgets a registered instance whose
+  world is not loaded.
+- The delayed release of a join does not keep a player who left in memory.
+
+### 📝 Docs
+- The README lists the missing methods, the limits of `reload`, the memory estimate with instances, and what happens to
+  the players when an instance is closed. The docs of the close hook and event name the forced unload.
+
+### 🧪 Tests
+- Tests for `create()`, the world load registration, the stale cleanup, the timer after a cancelled close, a failing
+  unload, numeric template names, the change signature and the player limits.
+
 ## 2.6.1 (2026-12-03)
 
 ### 🔄 Changes
