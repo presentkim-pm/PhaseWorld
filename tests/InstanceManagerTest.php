@@ -275,6 +275,68 @@ final class InstanceManagerTest extends TestCase{
         self::assertCount(1, $this->host->logged);
     }
 
+    public function testDiscardClosesALoadedInstanceInsteadOfDeletingItsFolder() : void{
+        $manager = $this->createManager();
+        $name = "lobby#" . str_repeat("a", 12);
+        $this->openInstance($manager, $name);
+        $dir = $this->worldsPath . ".phase_instance/" . $name;
+        mkdir($dir);
+
+        self::assertTrue($manager->discard($name));
+
+        self::assertSame([".phase_instance/" . $name], $this->host->unloaded);
+        self::assertSame(1, $this->host->unloadCalls);
+        self::assertSame(0, $manager->count());
+    }
+
+    public function testDiscardKeepsAnInstanceWhoseUnloadWasCancelled() : void{
+        $manager = $this->createManager();
+        $name = "lobby#" . str_repeat("a", 12);
+        $this->openInstance($manager, $name);
+        $this->host->cancelUnloads = true;
+
+        self::assertFalse($manager->discard($name));
+        self::assertSame(1, $manager->count());
+    }
+
+    public function testDiscardDeletesTheLeftoversOfAnInstanceWithoutAWorld() : void{
+        $manager = $this->createManager();
+        $name = "lobby#" . str_repeat("b", 12);
+        $manager->register($name, "lobby");
+        $dir = $this->worldsPath . ".phase_instance/" . $name;
+        mkdir($dir);
+
+        self::assertTrue($manager->discard(".phase_instance/" . $name));
+        self::assertSame(0, $manager->count());
+        self::assertDirectoryDoesNotExist($dir);
+        self::assertFalse($manager->discard($name));
+        self::assertSame(0, $this->host->unloadCalls);
+    }
+
+    public function testDiscardIgnoresNamesThatAreNotInstanceNames() : void{
+        $manager = $this->createManager();
+        $dir = $this->worldsPath . ".phase_instance/lobby#1";
+        mkdir($dir);
+
+        self::assertFalse($manager->discard("lobby#1"));
+        self::assertFalse($manager->discard("../world"));
+        self::assertDirectoryExists($dir);
+    }
+
+    public function testRemovedHookIsNotCalledAnymore() : void{
+        $manager = $this->createManager();
+        $this->openInstance($manager, "lobby#1");
+        $calls = 0;
+        $hook = function(World $world, string $name, InstanceCloseReason $reason) use (&$calls) : void{ ++$calls; };
+        $manager->addPreCloseHook($hook);
+
+        self::assertTrue($manager->removePreCloseHook($hook));
+        self::assertFalse($manager->removePreCloseHook($hook));
+        $manager->close("lobby#1");
+
+        self::assertSame(0, $calls);
+    }
+
     public function testCloseGivesTheReasonToTheHooks() : void{
         $manager = $this->createManager();
         $this->openInstance($manager, "lobby#1");

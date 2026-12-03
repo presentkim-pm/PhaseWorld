@@ -108,6 +108,24 @@ final class InstanceManager{
         $this->preCloseHooks[] = $hook;
     }
 
+    /**
+     * Removes a hook added with {@link addPreCloseHook()}
+     *
+     * @param \Closure(World, string, InstanceCloseReason) : void $hook The very same closure object that was added
+     *
+     * @return bool false if the hook was not added
+     */
+    public function removePreCloseHook(\Closure $hook) : bool{
+        $key = array_search($hook, $this->preCloseHooks, true);
+        if($key === false){
+            return false;
+        }
+        $hooks = $this->preCloseHooks;
+        unset($hooks[$key]);
+        $this->preCloseHooks = array_values($hooks);
+        return true;
+    }
+
     /** Starts listening to the worlds that load and unload, and the timer that closes the empty instances */
     public function start() : void{
         $this->host->listen(WorldLoadEvent::class, $this->onWorldLoad(...));
@@ -197,7 +215,7 @@ final class InstanceManager{
 
     /**
      * Forgets the instance and deletes its directory, in the background while the plugin is enabled. This is what
-     * the provider calls when the world is unloaded.
+     * the provider calls when the world is unloaded, so it never unloads a world itself ({@link discard()} does).
      */
     public function remove(string $instanceName) : void{
         $instanceName = basename($instanceName);
@@ -218,6 +236,28 @@ final class InstanceManager{
         if(is_dir($worldDir)){
             $this->remover->delete($instanceName, $worldDir);
         }
+    }
+
+    /**
+     * Removes an instance for the API. An instance whose world is loaded is closed (unloaded), which deletes it: its
+     * folder is never deleted under a world that is still open. Only the leftovers of an instance that has no loaded
+     * world are forgotten and deleted. A name that is not one of an instance this plugin makes is ignored.
+     *
+     * @return bool false if the name is not an instance name, nothing was there to remove, or a plugin cancelled the unload
+     */
+    public function discard(string $instanceName) : bool{
+        $instanceName = basename($instanceName);
+        if(!InstanceName::isGenerated($instanceName)){
+            return false;
+        }
+        if($this->getWorld($instanceName) !== null){
+            return $this->close($instanceName);
+        }
+
+        $worldName = PhaseWorld::PHASE_INSTANCE_DIR . $instanceName;
+        $found = isset($this->instances[$worldName]) || is_dir($this->host->getWorldsPath() . $worldName);
+        $this->remove($instanceName);
+        return $found;
     }
 
     /**
@@ -410,7 +450,7 @@ final class InstanceManager{
             if($world === null){
                 // Registered but not loaded: it can never close, and it would take a slot of max-instances for good
                 $this->host->getLogger()->warning("Forgetting the instance '" . basename($worldName) . "': its world is not loaded");
-                $this->forget($worldName);
+                $this->remove(basename($worldName)); // its folder is a leftover now
                 continue;
             }
             // A player on the way in (the join fade is still running) does not count as nobody

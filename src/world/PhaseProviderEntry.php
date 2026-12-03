@@ -29,6 +29,7 @@ namespace kim\present\phaseworld\world;
 
 use kim\present\phaseworld\PhaseWorld;
 use pocketmine\world\format\io\WorldProvider;
+use pocketmine\world\format\io\WorldProviderManager;
 use pocketmine\world\format\io\WorldProviderManagerEntry;
 
 final class PhaseProviderEntry extends WorldProviderManagerEntry{
@@ -44,6 +45,20 @@ final class PhaseProviderEntry extends WorldProviderManagerEntry{
             $templateName = InstanceName::getTemplateName($path);
             return $templateName !== null && $plugin->getTemplate($templateName) !== null;
         });
+    }
+
+    /**
+     * Registers the `phase` provider unless an earlier enable of the plugin did already: the plugin object stays the same
+     * when it is enabled again, so that entry keeps working, and registering again would throw.
+     *
+     * @return bool Whether the provider was registered now
+     */
+    public static function register(WorldProviderManager $manager, PhaseWorld $plugin) : bool{
+        if($manager->getProviderByName("phase") instanceof self){
+            return false;
+        }
+        $manager->addProvider(new self($plugin), "phase");
+        return true;
     }
 
     public function fromPath(string $path, \Logger $logger) : WorldProvider{

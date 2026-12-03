@@ -83,6 +83,11 @@ final class PhaseWorld extends PluginBase{
     }
 
     protected function onEnable() : void{
+        // The provider comes first, so that a failure later on does not leave the plugin half enabled
+        if(PhaseProviderEntry::register($this->getServer()->getWorldManager()->getProviderManager(), $this)){
+            $this->getLogger()->debug("Registered 'phase' world provider.");
+        }
+
         // Setup template directory
         $templateDir = $this->getDataFolder() . "templates/";
         if(!is_dir($templateDir) && !@mkdir($templateDir, 0777, true) && !is_dir($templateDir)){
@@ -94,10 +99,6 @@ final class PhaseWorld extends PluginBase{
         if($this->config->toast){
             ToastUtils::register($this);
         }
-
-        $this->getServer()->getWorldManager()->getProviderManager()
-             ->addProvider(new PhaseProviderEntry($this), "phase");
-        $this->getLogger()->debug("Registered 'phase' world provider.");
 
         // Delay loading to ensure all custom block plugins are loaded
         $this->getScheduler()->scheduleDelayedTask(new ClosureTask(
@@ -126,7 +127,7 @@ final class PhaseWorld extends PluginBase{
 
     protected function onDisable() : void{
         // Instance worlds read their chunks from the templates, so they are unloaded before the templates are closed.
-        // The plugin is already disabled here, so removeInstance() deletes their folders right away.
+        // The plugin is already disabled here, so the instance folders are deleted right away.
         try{
             $this->instanceManager->closeAll(InstanceCloseReason::PLUGIN_DISABLE);
         }catch(\Throwable $e){
@@ -202,12 +203,26 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
-     * Forgets the instance and deletes its directory, in the background while the plugin is enabled.
+     * Removes the instance. A loaded instance world is closed like {@link closeInstance()} does, which moves its
+     * players away and deletes its folder: the folder is never deleted under an open world. Only the leftovers of an
+     * instance that has no loaded world are forgotten and deleted, in the background while the plugin is enabled.
+     * A name that is not the name of an instance this plugin made (`template#id`) is ignored.
      *
      * @param string $instanceName The instance directory name (`template#id`); a world name with the
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
+     *
+     * @return bool false if the name is not an instance name, there was nothing to remove, or a plugin cancelled the unload
      */
-    public function removeInstance(string $instanceName) : void{
+    public function removeInstance(string $instanceName) : bool{
+        return $this->instanceManager->discard($instanceName);
+    }
+
+    /**
+     * Called by the world provider when its world is unloaded: forgets the instance and deletes its folder
+     *
+     * @internal
+     */
+    public function onInstanceWorldClosed(string $instanceName) : void{
         $this->instanceManager->remove($instanceName);
     }
 
@@ -237,6 +252,17 @@ final class PhaseWorld extends PluginBase{
     }
 
     /**
+     * Removes a hook added with {@link addInstancePreCloseHook()}, e.g. when a plugin that added one is disabled
+     *
+     * @param \Closure(World, string, InstanceCloseReason) : void $hook The very same closure object that was added
+     *
+     * @return bool false if the hook was not added
+     */
+    public function removeInstancePreCloseHook(\Closure $hook) : bool{
+        return $this->instanceManager->removePreCloseHook($hook);
+    }
+
+    /**
      * @param string $instanceName The instance name (`template#id`); a world name with the
      *                             {@link PHASE_INSTANCE_DIR} prefix is accepted too.
      */
@@ -256,6 +282,7 @@ final class PhaseWorld extends PluginBase{
     /**
      * Shows the action bar hint only the first time the player sees it, in every plugin
      *
+     * @internal
      * @param array<int, float|int|string> $params The parameters of the message
      */
     public function showFirstUseHint(Player $player, string $id, string $messageKey, array $params = []) : void{
@@ -307,7 +334,8 @@ final class PhaseWorld extends PluginBase{
      *
      * @deprecated Use {@link getTemplateNames()} to list them and {@link getTemplate()} to get one
      *
-     * @return array<string, TemplateData> template name => template data
+     * @return array<int|string, TemplateData> template name => template data. A template folder with a numeric name
+     *                                         gives an integer key, which is what PHP does with such array keys.
      */
     public function getTemplates() : array{
         return $this->templates->all();
