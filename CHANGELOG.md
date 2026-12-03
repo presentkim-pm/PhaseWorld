@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.6.0 (2026-12-03)
+
+### ✨ New features
+- API: `getTemplateNames()`, `PhaseWorldInstancePreCreateEvent::getInstanceName()` (the name is chosen before the event),
+  `PhaseWorldInstanceCloseEvent::getReason()` and the new `InstanceCloseReason::EXTERNAL` for an unload by another plugin,
+  and `TemplateData::cloneChunk()`.
+- The instance form shows how many players are in each instance.
+
+### 🔄 Changes
+- The pre-close hooks run when an instance is about to be unloaded and only if no plugin cancelled the `WorldUnloadEvent`,
+  whoever unloads it (`closeInstance()`, `empty-instance-timeout`, the disabling of the plugin or another plugin). Before,
+  they ran first, so players were moved and told even when a plugin cancelled the close.
+- The first-use hint only mentions the sub commands the player may use, and the chat message of a join with `toast: false`
+  is sent when the player arrives, together with the title.
+- `PhaseWorld::cloneChunkData()` is deprecated in favor of `TemplateData::cloneChunk()`, and `TemplateData::close()` is
+  marked `@internal`: the registry closes the templates.
+
+### 🐛 Fixes
+- An instance that another plugin loaded with `WorldManager::loadWorld()` is registered by the provider now, so
+  `closeInstance()` finds it and `reload` no longer closes a template that it uses (which made loading chunks throw).
+- The timer of `empty-instance-timeout` left an entry for every instance it closed.
+- `reload` closes a template before it opens its folder again, because LevelDB locks its folder. A folder that fails to
+  open then removes the template and is reported as skipped. Folders that start with a dot are ignored, a folder that is
+  not a world is a warning, and an unreadable `templates` folder stops the reload with a message.
+- `/phaseworld leave` tells when there is no world to move to, and a player who closes an instance is not told about it
+  again.
+- An empty instance folder is deleted without an async task, and the delete task calls back also when it crashes.
+- `getAllChunks()` passes `skipCorrupted` on to the provider.
+- The Korean message of `reload` for templates that are in use is reworded.
+
 ## 2.5.0 (2026-12-03)
 
 ### ✨ New features
@@ -19,7 +49,8 @@
   `.help`, all op by default and all children of `phaseworld.command`.
 - New `config.yml` options: `feedback-sound`, `player-feedback-toggle` (default `false`, so `/feedbacksound` is only
   registered when turned on), `first-use-hint`, `max-instances`, `empty-instance-timeout` and `template-cache-max-chunks`.
-  A value of the wrong type or out of range is replaced and logged as a warning.
+  A value of the wrong type is replaced by the default, and a value out of range is set to the nearest limit; both are
+  logged as a warning.
 - API: `createInstanceOrThrow()` with `InstanceCreateException` (the reason is one of `TEMPLATE_NOT_FOUND`, `LIMIT_REACHED`,
   `CANCELLED`, `DIRECTORY_FAILED` and `LOAD_FAILED`), `reloadTemplates()`, `getInstanceName(World)`,
   `addInstancePreCloseHook()`, the cancellable `PhaseWorldInstancePreCreateEvent`, `PhaseWorldInstanceCloseEvent` and
@@ -125,7 +156,7 @@
 
 ## 2.0.0 (2026-11-27)
 
-The Poggit plugin version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) 5.x is kept on the
+The plugin version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) 5.x is kept on the
 [`legacy/pmmp-5.44`](https://github.com/presentkim-pm/PhaseWorld/tree/legacy/pmmp-5.44) branch.
 
 ### ⚠️ Breaking changes

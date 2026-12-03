@@ -2,7 +2,7 @@
 name: PhaseWorld
 main: kim\present\phaseworld\PhaseWorld
 src-namespace-prefix: kim\present\phaseworld
-version: 2.5.0
+version: 2.6.0
 api: [ 5.51.0 ]
 author: PresentKim
 description: "High-performance virtual world instance loader that makes instances without copying chunk files and caches the templates in memory."
