@@ -174,15 +174,14 @@ final class PhaseWorldCommand extends BaseCommand{
     public function onInstanceClosing(World $world, string $instanceName, InstanceCloseReason $reason) : void{
         $disabling = $reason === InstanceCloseReason::PLUGIN_DISABLE;
         foreach($world->getPlayers() as $player){
-            if($player !== $this->closer){
+            // Nobody is told they were moved when there is no world to move them to
+            $moved = !$disabling && $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{});
+            if($player !== $this->closer && ($disabling || $moved)){
                 $this->sendMessage(
                     $player,
                     $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed",
                     [$instanceName]
                 );
-            }
-            if(!$disabling){
-                $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{});
             }
         }
     }
@@ -233,6 +232,9 @@ final class PhaseWorldCommand extends BaseCommand{
                 count($instanceNames),
                 implode(", ", $instanceNames)
             ]);
+            if(count($instanceNames) > 0){
+                $this->sendMessage($sender, "phaseworld.command.list.joinHint");
+            }
         }
         return true;
     }
@@ -311,19 +313,20 @@ final class PhaseWorldCommand extends BaseCommand{
      */
     private function leaveInstance(Player $player, \Closure $onArrived) : bool{
         $returnPoint = $this->returnPoints[$player] ?? null;
-        unset($this->returnPoints[$player]);
 
-        $worldManager = $this->plugin->getServer()->getWorldManager();
+        // The return point is dropped once the move is started, so it is still there when there is no world to move to
         if($returnPoint !== null && $returnPoint->isValid() && $this->plugin->getInstanceName($returnPoint->getWorld()) === null){
             $this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint);
+            unset($this->returnPoints[$player]);
             return true;
         }
 
-        $default = $worldManager->getDefaultWorld();
+        $default = $this->plugin->getServer()->getWorldManager()->getDefaultWorld();
         if($default === null){
             return false; // the server has no world to move to, the player stays
         }
         $this->joinFadeTracker->teleport($player, $default, $onArrived);
+        unset($this->returnPoints[$player]);
         return true;
     }
 
@@ -444,10 +447,12 @@ final class PhaseWorldCommand extends BaseCommand{
             return;
         }
 
-        $this->sendMessage($sender, "phaseworld.command.create.success", [basename($world->getFolderName())]);
         if($sender instanceof Player){
+            // The player is moved in at once, and the arrival says which instance it is
             $this->playSound($sender, FeedbackSounds::confirm());
             $this->teleportToInstance($sender, $world);
+        }else{
+            $this->sendMessage($sender, "phaseworld.command.create.success", [basename($world->getFolderName())]);
         }
     }
 
