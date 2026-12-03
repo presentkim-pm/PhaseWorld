@@ -1,6 +1,6 @@
 {
   "name": "presentkim/phaseworld",
-  "description": "High-performance virtual world instance loader with zero-IO instantiation and memory caching for axolotl-pm/PocketMine-MP",
+  "description": "High-performance virtual world instance loader without chunk file copying and with template memory caching for axolotl-pm/PocketMine-MP",
   "type": "project",
   "license": "LGPL-3.0-or-later",
   "require": {

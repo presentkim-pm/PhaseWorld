@@ -15,9 +15,9 @@
   <img src="https://raw.githubusercontent.com/presentkim-pm/PhaseWorld/main/assets/icon.png" alt="Logo" width="80" height="80">
   <h3>PhaseWorld</h3>
   <p align="center">
-    An plugin that high-performance virtual world instance loader with zero chunk file IO instantiation and memory caching.
+    A high-performance virtual world instance loader for PocketMine-MP that makes instances without copying chunk files, and caches the templates in memory.
 
-[Contact to me][author-discord] · [Report a bug][issues-url] · [Request a feature][issues-url]
+[Contact me][author-discord] · [Report a bug][issues-url] · [Request a feature][issues-url]
 
   </p>
 </div>
@@ -27,13 +27,13 @@
 
 ## 🚀 Key Features
 
-* **Zero-IO Instantiation**: Creates world instances without copying region files. Only a lightweight dummy folder is
-  created.
+* **No Chunk Copying**: Creates world instances without copying region files. The only disk work is one empty folder,
+  and nothing is ever written into it.
 * **Lazy Loading**: Templates are opened lazily and chunks are loaded on-demand, significantly reducing startup time and
   memory usage.
 * **Instant Loading**: Instances load instantly because chunks are deep-cloned from memory/provider cache.
 * **Volatile**: Changes in instances are **never** saved to disk. When an instance is unloaded or the server stops, all
-  data is lost and the dummy folder is automatically cleaned up.
+  data is lost and the empty folder is automatically cleaned up.
 * **Async Cleanup**: Stale instance folders are deleted asynchronously to prevent main thread lag.
 
 ## Requirements
@@ -47,10 +47,12 @@
 
 ## Downloads
 
-Download `PhaseWorld.phar` from [Github Releases][releases-url]. The libraries it uses (`presentkim/closure-form-utils`,
-`presentkim/libasynform`, `presentkim/libcommand`, `presentkim/libmultilingual`, `presentkim/play-sound-utils`, `sof3/await-generator`) are bundled into the phar.
+Download `PhaseWorld.phar` from [GitHub Releases][releases-url]. The libraries it uses (`presentkim/closure-form-utils`,
+`presentkim/config-reader`, `presentkim/libasynform`, `presentkim/libcommand`, `presentkim/libmultilingual`,
+`presentkim/play-sound-utils`, `presentkim/toast-utils`, `sof3/await-generator`) are bundled into the phar.
 
-For development, `composer install` then `composer test` runs the PHPUnit tests.
+For development, `composer install` then `composer test` runs the PHPUnit tests and `composer analyse` runs PHPStan
+(level 9 with the strict rules).
 
 ## 🛠 Installation & Usage
 
@@ -60,21 +62,49 @@ For development, `composer install` then `composer test` runs the PHPUnit tests.
 4. Restart the server or run `/phaseworld reload`. PhaseWorld automatically loads all valid worlds in the `templates`
    directory into memory.
 
+Template names are the folder names in lowercase, and cannot contain `#`. Instances are named `template#id`, where the id
+is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
+
 ### Commands
+
+`/phaseworld` has the alias `/phase`.
 
 * `/phaseworld list [template|instance]`: List the loaded templates and the active instances (both without an argument).
 * `/phaseworld create [template]`: Create a new instance from a template and teleport to it. Without a template, a
   player gets a form to pick one.
-* `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists them.
-* `/phaseworld close [instance] [confirm]`: Close an instance: the players in it are moved to the default world and its
-  folder is deleted. Without an instance, a player closes the instance they are in. A player confirms it in a form
+* `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists them. A player
+  who is in the instance already gets a message instead.
+* `/phaseworld leave`: Leave the instance you are in without closing it. You go back to where you were before you moved
+  into an instance, or to the spawn of the default world if that world is gone.
+* `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players in it are told and moved
+  out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a form
   (a warning sound when it opens, a dispose sound when the instance is closed); the console, or anyone who adds
   `confirm`, closes it at once after the console is told the command to confirm.
 * `/phaseworld help`: List the sub commands you can use, with their usage and description.
-* `/phaseworld reload`: Load the template worlds that were added to `plugin_data/PhaseWorld/templates/` after the
-  server started (already loaded templates are kept).
+* `/phaseworld reload`: Bring the templates in line with `plugin_data/PhaseWorld/templates/`: new folders are loaded,
+  templates without open instances are opened again (so changed worlds are picked up), and templates whose folder is gone
+  are removed. Templates with open instances are left as they are until the instances are closed. The result lists the
+  names in each group, and the folders it skipped (with the reason in the server log).
 
-The command needs the `phaseworld.command` permission (default: op). The client auto-completes the sub commands, the
+A player with no template or instance to pick gets a message instead of an empty form.
+
+#### Permissions
+
+`phaseworld.command` (default: op) allows every sub command. To open only some of them, give players the permission of
+the sub command:
+
+| Permission | Allows |
+|---|---|
+| `phaseworld.command` | Every sub command below |
+| `phaseworld.command.list` | `/phaseworld list` |
+| `phaseworld.command.create` | `/phaseworld create` |
+| `phaseworld.command.join` | `/phaseworld join` |
+| `phaseworld.command.leave` | `/phaseworld leave` |
+| `phaseworld.command.close` | `/phaseworld close` |
+| `phaseworld.command.reload` | `/phaseworld reload` |
+| `phaseworld.command.help` | `/phaseworld help` |
+
+The sub command permissions are op by default too, so nothing changes until you grant one. The client auto-completes the sub commands, the
 template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
 its overloads into the command list, so it works along with other command completion plugins.
 
@@ -85,9 +115,9 @@ template name and id are shown as a toast in the top right corner of the screen
 toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message are used
 as before. If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
 Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
-instance, an action bar hint tells how to switch and close instances (shown once per player, with
+instance, an action bar hint tells how to leave and where to find the commands (shown once per player, with
 [play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). The sounds follow `/feedbacksound` of each
-player.
+player, when `player-feedback-toggle` is on.
 
 ### Configuration
 
@@ -96,7 +126,19 @@ player.
 * `join-fade-max-wait` (default `3.0`): the longest time in seconds the camera fade of a join waits for the destination
   chunk. `0` releases the fade as soon as the fade-in is over.
 * `toast` (default `true`): show the arrival in an instance as a toast instead of the title and the chat message. A toast
-  needs the toast pack, which a server that requires its resource packs (`force_resources: true`) sends to everyone.
+  needs the toast pack, which a server that requires its resource packs (`force_resources: true`) sends to everyone. On a
+  server that does not, the toast falls back to the action bar.
+* `feedback-sound` (default `true`): play the feedback sounds. `false` turns them all off.
+* `player-feedback-toggle` (default `false`): register `/feedbacksound`, so that each player can turn the sounds off or
+  lower them. The command is shared with the other plugins that use play-sound-utils.
+* `first-use-hint` (default `true`): show the action bar hint the first time a player joins an instance.
+* `max-instances` (default `0`): the most instances open at once, `0` for no limit. Over it, creating an instance fails.
+* `empty-instance-timeout` (default `0`): close an instance that has had no players for this many seconds, `0` to never
+  close one. An instance nobody joined counts from its creation.
+* `template-cache-max-chunks` (default `0`): the most chunks of one template kept in memory, `0` for no limit. The least
+  recently used chunks are dropped over it and read from the template folder again when an instance needs them.
+
+A value of the wrong type, or out of range, is replaced and a warning is logged.
 
 ### Languages
 
@@ -128,43 +170,79 @@ $success = $plugin->loadTemplate("arena_1", $plugin->getServer()->getDataPath() 
 
 ### Creating an Instance
 
-To create a new world instance:
+`createInstanceOrThrow()` returns the world of a new instance, and throws an `InstanceCreateException` that tells why it
+could not be created. The template name is not case-sensitive.
 
 ```php
-use pocketmine\Server;
+use kim\present\phaseworld\instance\InstanceCreateException;
 use pocketmine\player\Player;
 
-// Create an instance of 'arena_1'
-// Returns the name of the created world (e.g., ".phase_instance/arena_1#a1b2c3d4")
-$worldName = $plugin->createInstance("arena_1");
-
-if ($worldName !== null) {
-    $world = Server::getInstance()->getWorldManager()->getWorldByName($worldName);
-    if ($world !== null) {
-        // Teleport a player to the new instance
-        /** @var Player $player */
-        $player->teleport($world->getSafeSpawn());
-    }
+try {
+    $world = $plugin->createInstanceOrThrow("arena_1");
+    /** @var Player $player */
+    $player->teleport($world->getSafeSpawn());
+} catch (InstanceCreateException $e) {
+    // TEMPLATE_NOT_FOUND, LIMIT_REACHED, CANCELLED, DIRECTORY_FAILED or LOAD_FAILED
+    $reason = $e->getReason();
 }
 ```
 
-### Cleaning Up
+`createInstance()` is the same but returns the world name (e.g. `.phase_instance/arena_1#a1b2c3d4e5f6`), or `null` when it
+fails.
+
+### Closing and Cleaning Up
 
 Instances are removed automatically when their world is unloaded and when the plugin is disabled or the server stops;
 stale instance folders left by a crash are deleted on the next start. To close an instance yourself:
 
 ```php
-// Moves the players in it to the default world, unloads the world and deletes the instance folder
+// Unloads the world, which moves the players in it to the default world, and deletes the instance folder
 $plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such instance or the unload was cancelled
 
 // The world of an instance, or null
 $world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 ```
 
+To tell the players or move them away before the world is unloaded, add a hook. It runs before `closeInstance()`
+unloads the world, before the empty instance timer closes it, and when the plugin is disabled, while the players are still
+in the world:
+
+```php
+use kim\present\phaseworld\instance\InstanceCloseReason;
+use pocketmine\world\World;
+
+$plugin->addInstancePreCloseHook(function(World $world, string $instanceName, InstanceCloseReason $reason) : void {
+    // $reason is API, EMPTY_TIMEOUT or PLUGIN_DISABLE
+});
+```
+
+### Methods
+
+| Method | Returns |
+|---|---|
+| `getTemplate(string $name)` | The `TemplateData` of a template, or `null` |
+| `getTemplates()` | Every template, name => `TemplateData` |
+| `getInstances()` | Every instance, world name => template name |
+| `getInstanceNames()` | The names (`template#id`) of every instance |
+| `getInstanceWorld(string $name)` | The world of an instance, or `null` |
+| `getInstanceName(World $world)` | The name of the instance the world is, or `null` |
+| `createInstance(string $template)` | The world name, or `null` |
+| `createInstanceOrThrow(string $template)` | The `World`, or throws `InstanceCreateException` |
+| `closeInstance(string $name)` | `true` if it was closed |
+| `removeInstance(string $name)` | Forgets the instance and deletes its folder, without unloading the world |
+| `reloadTemplates()` | A `ReloadResult` (loaded, refreshed, removed, keptInUse, skipped) |
+| `loadTemplate(string $name, string $path)` | `true` if it was loaded |
+| `addInstancePreCloseHook(\Closure $hook)` | Nothing |
+
 ### Events
 
-You can listen for `PhaseWorldInstanceCreateEvent` to handle logic immediately after an instance is created (e.g.,
-initializing a minigame).
+| Event | When | Cancellable |
+|---|---|---|
+| `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made | Yes, the creation fails with `CANCELLED` |
+| `PhaseWorldInstanceCreateEvent` | After an instance is created and registered | No |
+| `PhaseWorldInstanceCloseEvent` | When the world of an instance is unloaded and the instance is forgotten | No |
+
+Use `PhaseWorldInstanceCreateEvent` to handle logic right after an instance is created (e.g. initializing a minigame):
 
 ```php
 use kim\present\phaseworld\event\PhaseWorldInstanceCreateEvent;
@@ -173,48 +251,33 @@ use pocketmine\event\Listener;
 class MyListener implements Listener {
     public function onPhaseCreate(PhaseWorldInstanceCreateEvent $event) : void {
         $world = $event->getWorld();
+        $instanceName = $event->getInstanceName(); // template#id
         $templateName = $event->getTemplateName();
-        
+
         // Initialize game logic for this world instance
     }
 }
 ```
 
-### Custom Instance Creation (Advanced)
-
-If you want to create an instance manually without using `PhaseWorld::createInstance` (e.g., for custom naming or
-management):
-
-```php
-use kim\present\phaseworld\PhaseWorld;
-use pocketmine\Server;
-
-$templateName = "arena_1";
-// Generate a unique ID (format: template#uuid)
-// Note: PhaseWorld relies on the "template#id" format to identify the template!
-$instanceId = $templateName . "#" . bin2hex(random_bytes(6));
-$relativePath = PhaseWorld::PHASE_INSTANCE_DIR . $instanceId;
-
-// 1. Create the directory structure (required for PMMP to recognize it as a world)
-$instancePath = Server::getInstance()->getDataPath() . "worlds/" . $relativePath;
-@mkdir($instancePath, 0777, true);
-
-// 2. Load the world
-if(Server::getInstance()->getWorldManager()->loadWorld($relativePath)){
-    $world = Server::getInstance()->getWorldManager()->getWorldByName($relativePath);
-    // $world is now your volatile instance!
-}
-```
+Instances must be made with `createInstanceOrThrow()` or `createInstance()`: they register the instance, call the events and
+clean it up, which a world loaded by hand would miss.
 
 ## 📂 Directory Structure
 
 * `plugin_data/PhaseWorld/templates/`: Place your original world files here.
-* `worlds/.phase_instance/`: This is where active instances live. **Do not modify this manually.**
+* `worlds/.phase_instance/`: This is where active instances live. **Do not modify this manually.** Only folders named
+  `template#id` are deleted at startup.
+
+Another plugin that manages worlds (a multiworld plugin) may list the `.phase_instance` folders as worlds. Leave them
+out of it, or it may load, save or teleport into an instance that PhaseWorld is about to delete.
 
 ## ⚠️ Limitations
 
 * **Volatile Only**: Changes made in an instance are discarded when the world is unloaded.
-* **Memory Usage**: Templates are cached in RAM. Large worlds will consume significant memory.
+* **Memory Usage**: Templates are cached in RAM, and every chunk that an instance reads is kept. A template can grow to
+  about the size of its whole loaded chunk area in memory, so count the world sizes of all the templates you use. Set
+  `template-cache-max-chunks` to put an upper limit on each template, at the cost of reading the dropped chunks from
+  the disk again.
 
 ## License
 
@@ -239,5 +302,3 @@ Distributed under the **LGPL 3.0**. See [LICENSE][license-url] for more informat
 [issues-url]: https://github.com/presentkim-pm/PhaseWorld/issues
 
 [license-url]: https://github.com/presentkim-pm/PhaseWorld/blob/main/LICENSE
-
-[project-icon]: https://raw.githubusercontent.com/presentkim-pm/PhaseWorld/main/assets/icon.png
