@@ -35,6 +35,10 @@ final readonly class PhaseWorldConfig{
     /** Longest wait for the destination chunk of a join in seconds, in case it is never sent */
     public const DEFAULT_JOIN_FADE_MAX_WAIT = 3.0;
     private const MAX_JOIN_FADE_MAX_WAIT = 30.0;
+    /** The shortest `empty-instance-timeout` that is not 0, so a player who is still joining is never cut off */
+    public const MIN_EMPTY_INSTANCE_TIMEOUT = 10.0;
+    /** Seconds the timeout has to be longer than the longest join wait */
+    private const EMPTY_TIMEOUT_MARGIN = 5.0;
 
     public function __construct(
         /** Longest time to keep the join fade while the destination chunk is not sent, in seconds */
@@ -67,14 +71,23 @@ final readonly class PhaseWorldConfig{
 
     /** A value of the wrong type is the default, and a value out of range is clamped, with a warning on the reader */
     public static function fromReader(ConfigReader $reader) : self{
+        $joinFadeMaxWait = $reader->float("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT, 0.0, self::MAX_JOIN_FADE_MAX_WAIT);
+        $emptyTimeout = $reader->float("empty-instance-timeout", 0.0, 0.0);
+        $minTimeout = max(self::MIN_EMPTY_INSTANCE_TIMEOUT, $joinFadeMaxWait + self::EMPTY_TIMEOUT_MARGIN);
+        if($emptyTimeout > 0.0 && $emptyTimeout < $minTimeout){
+            // A creator needs time to arrive: a timeout shorter than the join wait would close the instance under them
+            $reader->warn("empty-instance-timeout", "$emptyTimeout is too short, using $minTimeout (join-fade-max-wait + "
+                . self::EMPTY_TIMEOUT_MARGIN . " seconds, at least " . self::MIN_EMPTY_INSTANCE_TIMEOUT . ")");
+            $emptyTimeout = $minTimeout;
+        }
         return new self(
-            $reader->float("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT, 0.0, self::MAX_JOIN_FADE_MAX_WAIT),
+            $joinFadeMaxWait,
             $reader->bool("toast", true),
             $reader->bool("feedback-sound", true),
             $reader->bool("player-feedback-toggle", false),
             $reader->bool("first-use-hint", true),
             $reader->int("max-instances", 0, 0),
-            $reader->float("empty-instance-timeout", 0.0, 0.0),
+            $emptyTimeout,
             $reader->int("template-cache-max-chunks", 0, 0)
         );
     }

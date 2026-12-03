@@ -69,4 +69,25 @@ final class PhaseWorldConfigTest extends TestCase{
         self::assertSame(0, $config->maxInstances);
         self::assertCount(3, $reader?->getWarnings() ?? []);
     }
+
+    public function testShortEmptyTimeoutIsRaisedWithWarning() : void{
+        $config = $this->read(["join-fade-max-wait" => 3.0, "empty-instance-timeout" => 2], $reader);
+
+        self::assertSame(10.0, $config->emptyInstanceTimeout);
+        self::assertCount(1, $reader?->getWarnings() ?? []);
+    }
+
+    public function testEmptyTimeoutStaysAboveTheJoinWait() : void{
+        $config = $this->read(["join-fade-max-wait" => 20.0, "empty-instance-timeout" => 15], $reader);
+
+        self::assertSame(25.0, $config->emptyInstanceTimeout);
+        self::assertCount(1, $reader?->getWarnings() ?? []);
+    }
+
+    public function testZeroEmptyTimeoutIsKeptWithoutWarning() : void{
+        $config = $this->read(["empty-instance-timeout" => 0], $reader);
+
+        self::assertSame(0.0, $config->emptyInstanceTimeout);
+        self::assertSame([], $reader?->getWarnings());
+    }
 }
