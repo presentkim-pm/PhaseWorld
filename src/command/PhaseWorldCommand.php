@@ -63,6 +63,7 @@ final class PhaseWorldCommand extends BaseCommand{
     public const LIST_TYPE_ENUM = "phaseworld.listType";
 
     private const CONFIRM = "confirm";
+    private const FORCE = "force";
 
     /** The icon of the join toast, a texture of the vanilla resource pack */
     private const TOAST_ICON = "textures/items/ender_pearl";
@@ -81,11 +82,15 @@ final class PhaseWorldCommand extends BaseCommand{
     /** Who is closing an instance with the command right now, they know already, so they get no notice */
     private ?Player $closer = null;
 
+    private readonly CreateLimiter $createLimiter;
+
     public function __construct(
         private readonly PhaseWorld $plugin,
         private readonly JoinFadeTracker $joinFadeTracker
     ){
         $this->returnPoints = new \WeakMap();
+        $config = $plugin->getPhaseConfig();
+        $this->createLimiter = new CreateLimiter($config->maxInstancesPerPlayer, $config->createCooldown);
         parent::__construct(
             "phaseworld",
             $plugin,
@@ -135,8 +140,9 @@ final class PhaseWorldCommand extends BaseCommand{
             ->addParameter((new ConstParameter(self::CONFIRM))->setOptional(true))
             ->setHandler($this->executeClose(...))
         );
-        // /phaseworld reload
+        // /phaseworld reload [force]
         $this->addOverload((new NamedOverload($this, "reload"))
+            ->addParameter((new ConstParameter(self::FORCE))->setOptional(true))
             ->setHandler($this->executeReload(...))
         );
         $this->enableHelp();
@@ -215,7 +221,7 @@ final class PhaseWorldCommand extends BaseCommand{
         $type = strtolower(self::stringArg($args, "type"));
         // The type is one of the fixed words of the enum, so its usage is not translated
         if(!in_array($type, ["", "template", "instance"], true)){
-            $this->sendFailure($sender, "phaseworld.command.list.usage");
+            $this->sendFailure($sender, "phaseworld.command.list.usage", [$this->getName()]);
             return true;
         }
 
@@ -232,8 +238,9 @@ final class PhaseWorldCommand extends BaseCommand{
                 count($instanceNames),
                 implode(", ", $instanceNames)
             ]);
-            if(count($instanceNames) > 0){
-                $this->sendMessage($sender, "phaseworld.command.list.joinHint");
+            // Only a player who may join is told how
+            if(count($instanceNames) > 0 && $sender instanceof Player && $sender->hasPermission(self::PERMISSION . ".join")){
+                $this->sendMessage($sender, "phaseworld.command.list.joinHint", [$this->getName()]);
             }
         }
         return true;
@@ -246,7 +253,7 @@ final class PhaseWorldCommand extends BaseCommand{
             if($sender instanceof Player){
                 $this->sendTemplateListForm($sender);
             }else{
-                $this->sendFailure($sender, "phaseworld.command.create.usage");
+                $this->sendFailure($sender, "phaseworld.command.create.usage", [$this->getName()]);
             }
             return true;
         }
@@ -339,7 +346,8 @@ final class PhaseWorldCommand extends BaseCommand{
             if($world === null || $this->plugin->getInstanceWorld($world->getFolderName()) !== $world){
                 $this->sendFailure(
                     $sender,
-                    $sender instanceof Player ? "phaseworld.command.close.notInInstance" : "phaseworld.command.close.usage"
+                    $sender instanceof Player ? "phaseworld.command.close.notInInstance" : "phaseworld.command.close.usage",
+                    [$this->getName()]
                 );
                 return true;
             }
@@ -408,7 +416,7 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** @param array<int|string, mixed> $args */
     private function executeReload(CommandSender $sender, array $args, Overload $overload) : bool{
-        $result = $this->plugin->reloadTemplates();
+        $result = $this->plugin->reloadTemplates(isset($args[self::FORCE]));
         if($result->unreadable){
             $this->sendFailure($sender, "phaseworld.command.reload.unreadable");
             return true;
@@ -440,6 +448,12 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /** Creates an instance of the template, and moves the sender into it if it is a player */
     private function createInstance(CommandSender $sender, string $templateName) : void{
+        $playerKey = $sender instanceof Player ? $sender->getUniqueId()->toString() : null;
+        // The limits of a player apply to the command only, the console and the API are not held by them
+        if($sender instanceof Player && $playerKey !== null && !$this->checkCreateLimits($sender, $playerKey)){
+            return;
+        }
+
         try{
             $world = $this->plugin->createInstanceOrThrow($templateName);
         }catch(InstanceCreateException $e){
@@ -448,12 +462,37 @@ final class PhaseWorldCommand extends BaseCommand{
         }
 
         if($sender instanceof Player){
+            if($playerKey !== null){
+                $this->createLimiter->record($playerKey, $world->getFolderName(), microtime(true));
+            }
             // The player is moved in at once, and the arrival says which instance it is
             $this->playSound($sender, FeedbackSounds::confirm());
             $this->teleportToInstance($sender, $world);
         }else{
             $this->sendMessage($sender, "phaseworld.command.create.success", [basename($world->getFolderName())]);
         }
+    }
+
+    /** Whether the player may create an instance now, the reason is told to them if not */
+    private function checkCreateLimits(Player $player, string $playerKey) : bool{
+        if(!$this->createLimiter->isActive()){
+            return true;
+        }
+
+        $instances = $this->plugin->getInstances();
+        if($this->createLimiter->isOverLimit($playerKey, static fn(string $worldName) : bool => isset($instances[$worldName]))){
+            $this->sendFailure($player, "phaseworld.command.create.failed.playerLimit", [
+                $this->plugin->getPhaseConfig()->maxInstancesPerPlayer,
+                $this->getName()
+            ]);
+            return false;
+        }
+        $wait = $this->createLimiter->getWait($playerKey, microtime(true));
+        if($wait > 0.0){
+            $this->sendFailure($player, "phaseworld.command.create.failed.cooldown", [(int) ceil($wait)]);
+            return false;
+        }
+        return true;
     }
 
     /** Tells why the instance could not be created, the details of the folder and load failures are in the log */
@@ -506,9 +545,16 @@ final class PhaseWorldCommand extends BaseCommand{
     }
 
     public function sendInstanceListForm(Player $player) : void{
-        $instanceNames = $this->plugin->getInstanceNames();
+        // The instance the player is in is not a place to move to
+        $current = $this->plugin->getInstanceName($player->getWorld());
+        $all = $this->plugin->getInstanceNames();
+        $instanceNames = array_values(array_filter($all, static fn(string $name) : bool => $name !== $current));
         if(count($instanceNames) === 0){
-            $this->sendFailure($player, "phaseworld.form.join.empty", [$this->getName()]);
+            $this->sendFailure(
+                $player,
+                count($all) === 0 ? "phaseworld.form.join.empty" : "phaseworld.form.join.onlyHere",
+                [$this->getName()]
+            );
             return;
         }
 
@@ -570,24 +616,17 @@ final class PhaseWorldCommand extends BaseCommand{
         $separator = strrpos($instanceName, "#");
         $templateName = $separator === false ? $instanceName : substr($instanceName, 0, $separator);
         $instanceId = $separator === false ? "" : substr($instanceName, $separator + 1);
+        // An instance without an id (made by another plugin) is shown by its whole name
+        $named = $instanceId === "";
+        $toastBody = $this->getMessage($named ? "phaseworld.toast.join.bodyNamed" : "phaseworld.toast.join.body", [$named ? $instanceName : $instanceId], $player);
+        $subtitle = $this->getMessage($named ? "phaseworld.feedback.join.subtitleNamed" : "phaseworld.feedback.join.subtitle", [$named ? $instanceName : $instanceId], $player);
         if($this->plugin->isToastEnabled()){
-            Toast::send(
-                $player,
-                $templateName,
-                $this->getMessage("phaseworld.toast.join.body", [$instanceId], $player),
-                self::TOAST_ICON
-            );
+            Toast::send($player, $templateName, $toastBody, self::TOAST_ICON);
             // The action bar fallback of the toast would hide the hint (and the hint the toast), so the hint waits
             $hintDelay = Toast::isToastEnabled() ? 0 : 70;
         }else{
             $this->sendMessage($player, "phaseworld.command.join.success", [$instanceName]);
-            $player->sendTitle(
-                $templateName,
-                $this->getMessage("phaseworld.feedback.join.subtitle", [$instanceId], $player),
-                10,
-                30,
-                10
-            );
+            $player->sendTitle($templateName, $subtitle, 10, 30, 10);
             $hintDelay = 0;
         }
         $this->playSound($player, FeedbackSounds::success());
@@ -613,7 +652,7 @@ final class PhaseWorldCommand extends BaseCommand{
             default => null
         };
         if($key !== null){
-            $this->plugin->showFirstUseHint($player, "join", $key);
+            $this->plugin->showFirstUseHint($player, "join", $key, [$this->getName()]);
         }
     }
 

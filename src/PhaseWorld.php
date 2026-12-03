@@ -110,6 +110,7 @@ final class PhaseWorld extends PluginBase{
             }
         ), 1);
         $this->instanceManager->start();
+        $this->getLogger()->info($this->config->summarize());
 
         CompletionRegistry::getInstance()->activate($this);
         $joinFadeTracker = new JoinFadeTracker($this, $this->config->joinFadeMaxWait);
@@ -153,11 +154,14 @@ final class PhaseWorld extends PluginBase{
      * Brings the templates in line with the `templates` folder: loads the new folders, opens the templates again that
      * have no open instances, and removes the ones whose folder is gone. Templates with open instances are kept as
      * they are until the instances are closed.
+     *
+     * @param bool $force Opens every template without open instances again, even if its files did not change
      */
-    public function reloadTemplates() : ReloadResult{
+    public function reloadTemplates(bool $force = false) : ReloadResult{
         return $this->templates->reload(
             $this->getDataFolder() . "templates/",
-            $this->instanceManager->isTemplateInUse(...)
+            $this->instanceManager->isTemplateInUse(...),
+            $force
         );
     }
 
@@ -249,8 +253,12 @@ final class PhaseWorld extends PluginBase{
         return $this->config->toast;
     }
 
-    /** Shows the action bar hint only the first time the player sees it, in every plugin */
-    public function showFirstUseHint(Player $player, string $id, string $messageKey) : void{
+    /**
+     * Shows the action bar hint only the first time the player sees it, in every plugin
+     *
+     * @param array<int, float|int|string> $params The parameters of the message
+     */
+    public function showFirstUseHint(Player $player, string $id, string $messageKey, array $params = []) : void{
         if(!$this->config->firstUseHint){
             return;
         }
@@ -262,7 +270,7 @@ final class PhaseWorld extends PluginBase{
             $this->getLogger()->warning("Could not record the hint '$id': " . $e->getMessage());
             return;
         }
-        $player->sendActionBarMessage($this->translate($messageKey, [], $player));
+        $player->sendActionBarMessage($this->translate($messageKey, $params, $player));
     }
 
     /** @param string $name The template name, not case-sensitive */
