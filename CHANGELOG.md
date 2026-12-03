@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.3 (2026-12-03)
+
+### 🐛 Fixes
+- The closing notice of the plugin is shown while the plugin is being disabled: its own pre-close hook has no owner.
+
+### 📝 Docs
+- Settings line of the start log lists `player-feedback-toggle` and `first-use-hint`.
+- README and config.yml: reload after the copy, the limit of missing chunks, the hint delay, and the API constants and events.
+
 ## 2.7.2 (2026-12-03)
 
 ### 🐛 Fixes
