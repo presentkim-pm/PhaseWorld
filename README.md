@@ -122,16 +122,26 @@ The client auto-completes the sub commands, the
 template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
 its overloads into the command list, so it works along with other command completion plugins.
 
+#### Joining
+
 When a player joins an instance, the camera fades out and stays dark until the chunk the player arrives in is sent
-(`PlayerPostChunkSendEvent`), then the fade is released and the success sound plays (at once without CameraAPI). The
-template name and id are shown as a toast in the top right corner of the screen
+(`PlayerPostChunkSendEvent`), then the fade is released and the success sound plays (at once without CameraAPI). If the
+chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
+
+The template name and id are shown as a toast in the top right corner of the screen
 ([toast-utils](https://github.com/presentkim-pm/toast-utils) `1.0`; the action bar when the server does not require the
-toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message are shown
-instead. If the chunk is never sent, the fade is released after `join-fade-max-wait` seconds.
+toast pack), and the "Moved to instance" chat message is left out. With `toast: false` the title and the chat message
+are shown instead.
+
+#### Sounds and hints
+
 Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
 instance, an action bar hint tells how to leave and where to find the commands (shown once per player, with
-[play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). The sounds follow `/feedbacksound` of each
-player, when `player-feedback-toggle` is on.
+[play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`).
+
+When `player-feedback-toggle` is on, each player can use `/feedbacksound [on|off|volume <0~1>]` to turn the sounds off
+or set their volume, and the sounds follow it. The command is guarded by the permission
+`playsoundutils.command.feedbacksound`, which everyone has by default.
 
 ### Configuration
 
@@ -242,8 +252,9 @@ To tell the players or move them away before the world is unloaded, add a hook o
 about to be unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or
 another plugin), after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world.
 The unload goes on after the hook, so what you tell the players is true. If a plugin unloads a world by force and
-cancels the event on its own, the hook does not run, because nobody can tell that from a cancelled unload. Remove the
-hook with `removeInstancePreCloseHook()` (the same closure object) when your plugin is disabled.
+cancels the event on its own, the hook does not run, because nobody can tell that from a cancelled unload. Pass your
+plugin as the second argument, and the hook is skipped and dropped once your plugin is disabled. Adding the same closure
+object again is ignored. You can also remove it with `removeInstancePreCloseHook()` (the same closure object).
 
 ```php
 use kim\present\phaseworld\instance\InstanceCloseReason;
@@ -251,7 +262,7 @@ use pocketmine\world\World;
 
 $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, InstanceCloseReason $reason) : void {
     // $reason is API, EMPTY_TIMEOUT, PLUGIN_DISABLE or EXTERNAL
-});
+}, $myPlugin);
 ```
 
 ### Methods
@@ -259,8 +270,6 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | Method | Returns |
 |---|---|
 | `getTemplate(string $name)` | The `TemplateData` of a template, or `null` |
-| `getTemplates()` | Deprecated: use `getTemplateNames()` and `getTemplate()` |
-| `PhaseWorld::cloneChunkData(ChunkData $source)` | Deprecated: use `TemplateData::cloneChunk()` |
 | `getTemplateNames()` | The names of the loaded templates |
 | `getInstances()` | Every instance, world name (with `.phase_instance/`) => template name |
 | `getInstanceNames()` | The names (`template#id`, no prefix) of every instance |
@@ -275,15 +284,19 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | `loadTemplatesFromDirectory(string $dir)` | The number of the folders of the directory that were newly loaded as templates |
 | `getPhaseConfig()` | The `PhaseWorldConfig` with the values of `config.yml` |
 | `isToastEnabled()` | Whether `toast` is on in the config |
-| `addInstancePreCloseHook(\Closure $hook)` | Nothing |
+| `addInstancePreCloseHook(\Closure $hook[, Plugin $owner])` | `false` if the hook was added already. A hook with an owner is dropped when the owner is disabled |
 | `removeInstancePreCloseHook(\Closure $hook)` | `true` if the hook was added |
+| `getTemplates()` | Deprecated: use `getTemplateNames()` and `getTemplate()` |
+| `PhaseWorld::cloneChunkData(ChunkData $source)` | Deprecated: use `TemplateData::cloneChunk()` |
+
+Methods that are marked `@internal` in the source are not listed and may change.
 
 ### Events
 
 | Event | When | Cancellable |
 |---|---|---|
-| `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made | Yes, the creation fails with `CANCELLED` |
-| `PhaseWorldInstanceCreateEvent` | After an instance is created and registered | No |
+| `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made | Yes, the creation fails with `CANCELLED`. A handler that throws counts as cancelling it |
+| `PhaseWorldInstanceCreateEvent` | After an instance is created and registered | No. A handler that throws is logged and the creation still succeeds |
 | `PhaseWorldInstanceCloseEvent` | When the world of an instance is unloaded and the instance is forgotten; `getReason()` tells why | No |
 
 Use `PhaseWorldInstanceCreateEvent` to handle logic right after an instance is created (e.g. initializing a minigame):

@@ -16,6 +16,7 @@ player-feedback-toggle: false
 
 # Show a hint in the action bar the first time a player arrives in an instance [bool]
 # The hint only mentions the commands that the player has the permission for.
+# A switch for the server, not a per-player setting.
 first-use-hint: true
 
 # The most instances that can be open at once, a new instance is refused over it. [int: >= 0] (default: 0, no limit)
