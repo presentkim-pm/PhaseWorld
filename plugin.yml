@@ -11,5 +11,34 @@ softdepend: [ CameraAPI ]
 permissions:
   phaseworld.command:
     default: op
-    description: "Allows using PhaseWorld commands"
+    description: "Allows using every PhaseWorld command"
+    children:
+      phaseworld.command.list: true
+      phaseworld.command.create: true
+      phaseworld.command.join: true
+      phaseworld.command.leave: true
+      phaseworld.command.close: true
+      phaseworld.command.reload: true
+      phaseworld.command.help: true
+  phaseworld.command.list:
+    default: op
+    description: "Allows listing the templates and the instances"
+  phaseworld.command.create:
+    default: op
+    description: "Allows creating an instance of a template"
+  phaseworld.command.join:
+    default: op
+    description: "Allows moving to an instance"
+  phaseworld.command.leave:
+    default: op
+    description: "Allows leaving an instance"
+  phaseworld.command.close:
+    default: op
+    description: "Allows closing and deleting an instance"
+  phaseworld.command.reload:
+    default: op
+    description: "Allows reloading the templates"
+  phaseworld.command.help:
+    default: op
+    description: "Allows listing the subcommands"
 ...

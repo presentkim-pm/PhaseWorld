@@ -134,6 +134,15 @@ final class PhaseWorldCommand extends BaseCommand{
             ->setHandler($this->executeReload(...))
         );
         $this->enableHelp();
+
+        // Whoever has the permission of one sub command may run the command, the overloads check the rest
+        $permissions = [self::PERMISSION];
+        foreach($this->getOverloads() as $overload){
+            if($overload instanceof NamedOverload){
+                $permissions[] = $overload->getPermission();
+            }
+        }
+        $this->setPermissions($permissions);
     }
 
     /**
