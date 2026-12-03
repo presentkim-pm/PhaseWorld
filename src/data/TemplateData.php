@@ -37,11 +37,19 @@ use pocketmine\world\World;
 /** The chunks of a template world, read once and shared by every instance of it */
 final class TemplateData{
     /**
-     * Least recently used first. The chunks that do not exist are cached as null.
+     * Least recently used first
      *
-     * @var array<int, ?ChunkData> Index: World::chunkHash($x, $z)
+     * @var array<int, ChunkData> Index: World::chunkHash($x, $z)
      */
     private array $chunks = [];
+
+    /**
+     * The chunks known not to exist, oldest first. They are kept apart so that they do not take the place of real
+     * chunks, and are limited by the same number.
+     *
+     * @var array<int, true> Index: World::chunkHash($x, $z)
+     */
+    private array $missing = [];
     private bool $closed = false;
 
     /**
@@ -72,7 +80,7 @@ final class TemplateData{
         return $this->maxChunks;
     }
 
-    /** The number of chunks (and chunks known to be missing) in memory */
+    /** The number of chunks in memory, not counting the ones known to be missing */
     public function getCachedChunkCount() : int{
         return count($this->chunks);
     }
@@ -86,7 +94,10 @@ final class TemplateData{
         $this->assertOpen();
 
         $hash = World::chunkHash($x, $z);
-        if(array_key_exists($hash, $this->chunks)){
+        if(isset($this->missing[$hash])){
+            return null;
+        }
+        if(isset($this->chunks[$hash])){
             $chunk = $this->chunks[$hash];
             if($this->maxChunks > 0){
                 // Moves it to the most recently used end
@@ -98,6 +109,13 @@ final class TemplateData{
 
         // The provider makes a new object on every load, so it is cached as it is, without a copy
         $chunk = $this->provider->loadChunk($x, $z)?->getData();
+        if($chunk === null){
+            $this->missing[$hash] = true;
+            if($this->maxChunks > 0 && count($this->missing) > $this->maxChunks){
+                unset($this->missing[array_key_first($this->missing)]);
+            }
+            return null;
+        }
         $this->chunks[$hash] = $chunk;
         if($this->maxChunks > 0 && count($this->chunks) > $this->maxChunks){
             $oldest = array_key_first($this->chunks);
@@ -166,6 +184,7 @@ final class TemplateData{
         }
         $this->closed = true;
         $this->chunks = [];
+        $this->missing = [];
         $this->provider->close();
     }
 

@@ -140,7 +140,11 @@ final class TemplateDataTest extends TestCase{
 
     public function testNoLimitKeepsEveryChunk() : void{
         $loads = 0;
-        $provider = $this->createProvider([0 => $this->createChunkData()], $loads);
+        $existing = [];
+        for($x = 0; $x < 50; ++$x){
+            $existing[$x] = $this->createChunkData();
+        }
+        $provider = $this->createProvider($existing, $loads);
         BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
         $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256);
 
@@ -148,6 +152,28 @@ final class TemplateDataTest extends TestCase{
             $template->getChunk($x, 0);
         }
         self::assertSame(50, $template->getCachedChunkCount());
+    }
+
+    public function testMissingChunksDoNotTakeTheSlotsOfRealOnes() : void{
+        $loads = 0;
+        $provider = $this->createProvider([0 => $this->createChunkData(), 1 => $this->createChunkData()], $loads);
+        BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
+        $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256, 2);
+
+        $template->getChunk(0, 0);
+        $template->getChunk(1, 0);
+        for($x = 10; $x < 20; ++$x){
+            self::assertNull($template->getChunk($x, 0));
+        }
+
+        self::assertSame(2, $template->getCachedChunkCount());
+        self::assertSame(12, $loads);
+        $template->getChunk(0, 0);
+        self::assertSame(12, $loads); // the real chunks stayed
+        $template->getChunk(19, 0);
+        self::assertSame(12, $loads); // the newest missing ones are remembered
+        $template->getChunk(10, 0);
+        self::assertSame(13, $loads); // the oldest one was dropped over the limit
     }
 
     public function testUsingAClosedTemplateThrows() : void{

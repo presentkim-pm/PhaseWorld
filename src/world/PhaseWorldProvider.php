@@ -37,6 +37,9 @@ use pocketmine\world\format\io\WritableWorldProvider;
 
 final class PhaseWorldProvider implements WritableWorldProvider{
     private ?TemplateData $template;
+    /** Looked up once, the world data is copied for every instance */
+    private static ?\ReflectionProperty $compoundProperty = null;
+
     private WorldData $worldData;
     private int $minY;
     private int $maxY;
@@ -79,8 +82,8 @@ final class PhaseWorldProvider implements WritableWorldProvider{
                     "This PocketMine version has no BaseNbtWorldData::\$compoundTag, PhaseWorld cannot copy the world data"
                 );
             }
-            $property = new \ReflectionProperty(BaseNbtWorldData::class, "compoundTag");
-            $property->setValue($clone, clone $clone->getCompoundTag());
+            self::$compoundProperty ??= new \ReflectionProperty(BaseNbtWorldData::class, "compoundTag");
+            self::$compoundProperty->setValue($clone, clone $clone->getCompoundTag());
         }
         return $clone;
     }
@@ -130,7 +133,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         }
         $this->closed = true;
 
-        $this->plugin->removeInstance(basename($this->path));
+        $this->plugin->onInstanceWorldClosed(basename($this->path));
     }
 
     /** @return \Generator<array{int, int}, LoadedChunkData, void, void> */
