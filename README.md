@@ -60,8 +60,9 @@ For development, `composer install` then `composer test` runs the PHPUnit tests 
 1. Put `PhaseWorld.phar` into your `plugins` folder.
 2. Start the server. A `plugin_data/PhaseWorld/templates/` directory will be created.
 3. Place your template world folders (e.g., `lobby_template`, `game_map`) inside `plugin_data/PhaseWorld/templates/`.
-4. Restart the server or run `/phaseworld reload`. PhaseWorld automatically loads all valid worlds in the `templates`
-   directory into memory.
+4. Restart the server or run `/phaseworld reload` once the copy is finished. PhaseWorld automatically loads all valid
+   worlds in the `templates` directory into memory. To replace a template that is in use, close all of its instances
+   first, then copy the files and reload.
 
 Template names are the folder names in lowercase, and cannot contain `#`. Instances are named `template#id`, where the id
 is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
@@ -118,9 +119,7 @@ Players who may create instances should also be allowed to leave them, so give `
 `empty-instance-timeout` and `template-cache-max-chunks` in the config, because every instance stays in memory until it
 is closed. `close` works on any instance, there is no owner, so keep it for staff.
 
-The client auto-completes the sub commands, the
-template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
-its overloads into the command list, so it works along with other command completion plugins.
+The client auto-completes the sub commands, the template names and the instance names. This uses [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: It merges its overloads into the command list, so it works along with other command completion plugins.
 
 #### Joining
 
@@ -137,7 +136,8 @@ are shown instead.
 
 Creating an instance plays a confirm sound, and a failed command plays an error sound. The first time a player joins an
 instance, an action bar hint tells how to leave and where to find the commands (shown once per player, with
-[play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`).
+[play-sound-utils](https://github.com/presentkim-pm/play-sound-utils) `4.2`). When the toast is replaced by the action
+bar, the hint shows up 70 ticks later so that it does not cover the arrival.
 
 When `player-feedback-toggle` is on, each player can use `/feedbacksound [on|off|volume <0~1>]` to turn the sounds off
 or set their volume, and the sounds follow it. The command is guarded by the permission
@@ -172,6 +172,7 @@ or set their volume, and the sounds follow it. The command is guarded by the per
   empty. A value above `0` is raised to `join-fade-max-wait` + 5 seconds (at least 10) with a warning; 30 seconds or
   more is a good choice.
 * `template-cache-max-chunks` (default `0`): the most chunks that **each template** keeps in memory, `0` for no limit.
+  Chunks that do not exist are remembered apart, up to 65536 even when this is `0`.
   The least recently used chunks are dropped over it and read from the template folder again when an instance needs
   them. A chunk takes roughly 50 to 150 KB, so a limit of `4096` keeps one template under about 400 MB. The limit is
   per template: with several templates the total is up to the limit times their number, and `0` suits small maps.
@@ -238,7 +239,8 @@ instance are touched (the count of skipped folders is logged), and a folder that
 the next start. To close an instance yourself:
 
 ```php
-// Unloads the world, which moves the players in it to the default world, and deletes the instance folder
+// Unloads the world and deletes the instance folder. The players are moved out first, back to where they were, or to
+// the default world
 $plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such instance or the unload was cancelled
 
 // The world of an instance, or null
@@ -289,13 +291,15 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | `getTemplates()` | Deprecated: use `getTemplateNames()` and `getTemplate()` |
 | `PhaseWorld::cloneChunkData(ChunkData $source)` | Deprecated: use `TemplateData::cloneChunk()` |
 
+`PhaseWorld::PHASE_INSTANCE_DIR` (`.phase_instance/`) is the prefix of the world name of an instance.
+
 Methods that are marked `@internal` in the source are not listed and may change.
 
 ### Events
 
 | Event | When | Cancellable |
 |---|---|---|
-| `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made | Yes, the creation fails with `CANCELLED`. A handler that throws counts as cancelling it |
+| `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made; `getInstanceName()` is the name it is going to have | Yes, the creation fails with `CANCELLED`. A handler that throws counts as cancelling it |
 | `PhaseWorldInstanceCreateEvent` | After an instance is created and registered | No. A handler that throws is logged and the creation still succeeds |
 | `PhaseWorldInstanceCloseEvent` | When the world of an instance is unloaded and the instance is forgotten; `getReason()` tells why | No |
 
@@ -339,8 +343,8 @@ out of it, or it may load, save or teleport into an instance that PhaseWorld is 
   the total is about the template caches plus the number of instances times the chunks one instance read. Estimate it
   with `max-instances`. Every chunk an instance loads is copied on the main thread, which costs time in proportion to
   the chunk's size.
-* **Reload Detection**: `reload` compares the modification time, size and number of the files in the template folder
-  (`level.dat`, `db/`, `region/`). A change that leaves them as they are is only seen with `reload force`.
+* **Reload Detection**: `reload` compares the newest modification time, the size and the number of the files in the
+  template folder (`level.dat`, `db/`, `region/`). A change that leaves them as they are is only seen with `reload force`.
 
 ## License
 

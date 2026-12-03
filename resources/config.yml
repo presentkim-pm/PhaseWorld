@@ -30,14 +30,14 @@ max-instances-per-player: 0
 # Only the command is limited, the API and the console are not.
 create-cooldown: 0.0
 
-# Close an instance that has had no players for this long. [float: seconds, 0 or >= 10] (default: 0.0, never close)
+# Close an instance that has had no players for this long. [float: seconds, 0 or >= 10 (see below)] (default: 0.0, never close)
 # An instance that nobody joined counts from its creation, and one that a player is moving into does not count as empty.
 # A value above 0 is raised to join-fade-max-wait + 5 seconds (at least 10). 30 seconds or more is recommended.
 empty-instance-timeout: 0.0
 
 # The most chunks of one template kept in memory, the least recently used ones are dropped over it. [int: >= 0] (default: 0, no limit)
 # Dropped chunks are read from the template folder again when an instance needs them. Chunks that do not exist are
-# remembered apart, up to the same number, so they do not push real chunks out.
+# remembered apart so they do not push real chunks out, up to the same number, or up to 65536 when this is 0.
 template-cache-max-chunks: 0
 
 # If you let players use /phaseworld create (the phaseworld.command.create permission), set max-instances,
