@@ -71,7 +71,7 @@ final class PhaseWorld extends PluginBase{
 
     protected function onEnable() : void{
         $this->saveDefaultConfig();
-        $config = PhaseWorldConfig::fromConfig($this->getConfig());
+        $config = PhaseWorldConfig::fromConfig($this->getConfig(), $this->getLogger());
         $this->toast = $config->toast;
         if($this->toast){
             ToastUtils::register($this);

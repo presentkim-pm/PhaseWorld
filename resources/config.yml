@@ -6,3 +6,24 @@ join-fade-max-wait: 3.0
 # Show the arrival in an instance as a toast in the top right corner of the screen instead of the chat message and the title [bool]
 # A toast needs the toast resource pack that the server requires (force_resources: true), otherwise the action bar is used.
 toast: true
+
+# Play the feedback sounds (success, error, ...) of the commands and forms [bool]
+feedback-sound: true
+
+# Let players turn their own feedback sound on and off with /feedbacksound [bool]
+# The command is shared with the other plugins that use play-sound-utils.
+player-feedback-toggle: false
+
+# Show a hint in the action bar the first time a player uses a feature [bool]
+first-use-hint: true
+
+# The most instances that can be open at once, a new instance is refused over it. [int: >= 0] (default: 0, no limit)
+max-instances: 0
+
+# Close an instance that has had no players for this long. [float: seconds, >= 0] (default: 0, never close)
+# An instance that nobody joined counts from its creation.
+empty-instance-timeout: 0
+
+# The most chunks of one template kept in memory, the least recently used ones are dropped over it. [int: >= 0] (default: 0, no limit)
+# Dropped chunks are read from the template folder again when an instance needs them.
+template-cache-max-chunks: 0

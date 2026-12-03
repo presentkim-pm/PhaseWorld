@@ -4,30 +4,69 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld\tests;
 
+use kim\present\configreader\ConfigReader;
 use kim\present\phaseworld\config\PhaseWorldConfig;
 use PHPUnit\Framework\TestCase;
 
 final class PhaseWorldConfigTest extends TestCase{
 
+    /** @param array<string, mixed> $data */
+    private function read(array $data, ?ConfigReader &$reader = null) : PhaseWorldConfig{
+        $reader = ConfigReader::fromArray($data);
+        return PhaseWorldConfig::fromReader($reader);
+    }
+
     public function testDefaultsWhenMissing() : void{
-        self::assertSame(PhaseWorldConfig::DEFAULT_JOIN_FADE_MAX_WAIT, PhaseWorldConfig::fromMaxWait(null)->joinFadeMaxWait);
+        $config = $this->read([], $reader);
+
+        self::assertSame(PhaseWorldConfig::DEFAULT_JOIN_FADE_MAX_WAIT, $config->joinFadeMaxWait);
+        self::assertTrue($config->toast);
+        self::assertTrue($config->feedbackSound);
+        self::assertFalse($config->playerFeedbackToggle);
+        self::assertTrue($config->firstUseHint);
+        self::assertSame(0, $config->maxInstances);
+        self::assertSame(0.0, $config->emptyInstanceTimeout);
+        self::assertSame(0, $config->templateCacheMaxChunks);
+        self::assertSame([], $reader?->getWarnings());
     }
 
-    public function testValueIsClamped() : void{
-        self::assertSame(0.0, PhaseWorldConfig::fromMaxWait(-1)->joinFadeMaxWait);
-        self::assertSame(30.0, PhaseWorldConfig::fromMaxWait(600)->joinFadeMaxWait);
-        self::assertSame(1.5, PhaseWorldConfig::fromMaxWait(1.5)->joinFadeMaxWait);
+    public function testValuesAreRead() : void{
+        $config = $this->read([
+            "join-fade-max-wait" => 1.5,
+            "toast" => false,
+            "feedback-sound" => false,
+            "player-feedback-toggle" => true,
+            "first-use-hint" => false,
+            "max-instances" => 8,
+            "empty-instance-timeout" => 90,
+            "template-cache-max-chunks" => 4096
+        ]);
+
+        self::assertSame(1.5, $config->joinFadeMaxWait);
+        self::assertFalse($config->toast);
+        self::assertFalse($config->feedbackSound);
+        self::assertTrue($config->playerFeedbackToggle);
+        self::assertFalse($config->firstUseHint);
+        self::assertSame(8, $config->maxInstances);
+        self::assertSame(90.0, $config->emptyInstanceTimeout);
+        self::assertSame(4096, $config->templateCacheMaxChunks);
     }
 
-    public function testInvalidTypeFallsBackToDefault() : void{
-        self::assertSame(
-            PhaseWorldConfig::DEFAULT_JOIN_FADE_MAX_WAIT,
-            PhaseWorldConfig::fromMaxWait("soon")->joinFadeMaxWait
-        );
+    public function testValueIsClampedWithWarning() : void{
+        $config = $this->read(["join-fade-max-wait" => 600, "max-instances" => -3, "empty-instance-timeout" => -1], $reader);
+
+        self::assertSame(30.0, $config->joinFadeMaxWait);
+        self::assertSame(0, $config->maxInstances);
+        self::assertSame(0.0, $config->emptyInstanceTimeout);
+        self::assertCount(3, $reader?->getWarnings() ?? []);
     }
 
-    public function testToastIsOnByDefault() : void{
-        self::assertTrue(PhaseWorldConfig::fromMaxWait(null)->toast);
-        self::assertFalse(PhaseWorldConfig::fromMaxWait(null, false)->toast);
+    public function testInvalidTypeFallsBackToDefaultWithWarning() : void{
+        $config = $this->read(["join-fade-max-wait" => "soon", "toast" => "maybe", "max-instances" => "many"], $reader);
+
+        self::assertSame(PhaseWorldConfig::DEFAULT_JOIN_FADE_MAX_WAIT, $config->joinFadeMaxWait);
+        self::assertTrue($config->toast);
+        self::assertSame(0, $config->maxInstances);
+        self::assertCount(3, $reader?->getWarnings() ?? []);
     }
 }

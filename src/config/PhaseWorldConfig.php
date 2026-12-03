@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld\config;
 
+use kim\present\configreader\ConfigReader;
 use pocketmine\utils\Config;
 
 final readonly class PhaseWorldConfig{
@@ -35,23 +36,46 @@ final readonly class PhaseWorldConfig{
     public const DEFAULT_JOIN_FADE_MAX_WAIT = 3.0;
     private const MAX_JOIN_FADE_MAX_WAIT = 30.0;
 
-    private function __construct(
-        public float $joinFadeMaxWait,
-        public bool $toast = true
+    public function __construct(
+        /** Longest time to keep the join fade while the destination chunk is not sent, in seconds */
+        public float $joinFadeMaxWait = self::DEFAULT_JOIN_FADE_MAX_WAIT,
+        /** Whether the arrival in an instance is shown as a toast */
+        public bool $toast = true,
+        /** Whether the feedback sounds are played at all */
+        public bool $feedbackSound = true,
+        /** Whether players can toggle their own feedback sound with the command */
+        public bool $playerFeedbackToggle = false,
+        /** Whether the hint is shown the first time a player uses a feature */
+        public bool $firstUseHint = true,
+        /** The most instances open at once, 0 for no limit */
+        public int $maxInstances = 0,
+        /** Seconds an instance may stay without players before it is closed, 0 to never close it */
+        public float $emptyInstanceTimeout = 0.0,
+        /** The most chunks one template keeps in memory, 0 for no limit */
+        public int $templateCacheMaxChunks = 0
     ){}
 
-    public static function fromConfig(Config $config) : self{
-        return self::fromMaxWait(
-            $config->get("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT),
-            $config->get("toast", true) === true
-        );
+    /** Reads the config, the warnings about wrong values go to the logger when it is given */
+    public static function fromConfig(Config $config, ?\Logger $logger = null) : self{
+        $reader = ConfigReader::fromConfig($config);
+        $result = self::fromReader($reader);
+        if($logger !== null){
+            $reader->logWarnings($logger);
+        }
+        return $result;
     }
 
-    /** Clamps the configured wait to 0 ~ 30 seconds, a value that is not a number is the default */
-    public static function fromMaxWait(mixed $maxWait, bool $toast = true) : self{
-        if(!is_int($maxWait) && !is_float($maxWait)){
-            $maxWait = self::DEFAULT_JOIN_FADE_MAX_WAIT;
-        }
-        return new self(max(0.0, min(self::MAX_JOIN_FADE_MAX_WAIT, (float) $maxWait)), $toast);
+    /** A value of the wrong type is the default, and a value out of range is clamped, with a warning on the reader */
+    public static function fromReader(ConfigReader $reader) : self{
+        return new self(
+            $reader->float("join-fade-max-wait", self::DEFAULT_JOIN_FADE_MAX_WAIT, 0.0, self::MAX_JOIN_FADE_MAX_WAIT),
+            $reader->bool("toast", true),
+            $reader->bool("feedback-sound", true),
+            $reader->bool("player-feedback-toggle", false),
+            $reader->bool("first-use-hint", true),
+            $reader->int("max-instances", 0, 0),
+            $reader->float("empty-instance-timeout", 0.0, 0.0),
+            $reader->int("template-cache-max-chunks", 0, 0)
+        );
     }
 }
