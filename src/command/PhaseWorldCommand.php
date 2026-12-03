@@ -178,16 +178,16 @@ final class PhaseWorldCommand extends BaseCommand{
      * the plugin is disabled they are only told: the server moves them while it unloads the world.
      */
     public function onInstanceClosing(World $world, string $instanceName, InstanceCloseReason $reason) : void{
+        $this->createLimiter->forget($world->getFolderName());
         $disabling = $reason === InstanceCloseReason::PLUGIN_DISABLE;
         foreach($world->getPlayers() as $player){
-            // Nobody is told they were moved when there is no world to move them to
-            $moved = !$disabling && $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{});
-            if($player !== $this->closer && ($disabling || $moved)){
-                $this->sendMessage(
-                    $player,
-                    $disabling ? "phaseworld.notice.closed.disable" : "phaseworld.notice.closed",
-                    [$instanceName]
-                );
+            $key = ClosingNotice::keyFor(
+                $disabling,
+                $player === $this->closer,
+                fn() : bool => $this->leaveInstance($player, static function(Player $player, bool $arrived) : void{})
+            );
+            if($key !== null){
+                $this->sendMessage($player, $key, [$instanceName]);
             }
         }
     }
@@ -251,6 +251,10 @@ final class PhaseWorldCommand extends BaseCommand{
         $name = self::stringArg($args, "template");
         if($name === ""){
             if($sender instanceof Player){
+                // The limits are checked before the form is opened, not after the player chose
+                if(!$this->checkCreateLimits($sender, $sender->getUniqueId()->toString())){
+                    return true;
+                }
                 $this->sendTemplateListForm($sender);
             }else{
                 $this->sendFailure($sender, "phaseworld.command.create.usage", [$this->getName()]);
@@ -316,14 +320,16 @@ final class PhaseWorldCommand extends BaseCommand{
      *
      * @param \Closure(Player, bool) : void $onArrived
      *
-     * @return bool false if there is no world to move to
+     * @return bool false if there is no world to move to, or another plugin cancelled the teleport
      */
     private function leaveInstance(Player $player, \Closure $onArrived) : bool{
         $returnPoint = $this->returnPoints[$player] ?? null;
 
         // The return point is dropped once the move is started, so it is still there when there is no world to move to
         if($returnPoint !== null && $returnPoint->isValid() && $this->plugin->getInstanceName($returnPoint->getWorld()) === null){
-            $this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint);
+            if(!$this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint)){
+                return false; // cancelled by another plugin, the return point is kept for the next try
+            }
             unset($this->returnPoints[$player]);
             return true;
         }
@@ -332,7 +338,9 @@ final class PhaseWorldCommand extends BaseCommand{
         if($default === null){
             return false; // the server has no world to move to, the player stays
         }
-        $this->joinFadeTracker->teleport($player, $default, $onArrived);
+        if(!$this->joinFadeTracker->teleport($player, $default, $onArrived)){
+            return false;
+        }
         unset($this->returnPoints[$player]);
         return true;
     }
@@ -435,7 +443,7 @@ final class PhaseWorldCommand extends BaseCommand{
                 continue;
             }
             $reported = true;
-            $this->sendMessage($sender, "phaseworld.command.reload.$key", [count($names), implode(", ", $names)]);
+            $this->sendMessage($sender, "phaseworld.command.reload.$key", [count($names), implode(", ", $names), $this->getName()]);
         }
         if(!$reported){
             $this->sendMessage($sender, "phaseworld.command.reload.unchanged");
@@ -467,7 +475,7 @@ final class PhaseWorldCommand extends BaseCommand{
             }
             // The player is moved in at once, and the arrival says which instance it is
             $this->playSound($sender, FeedbackSounds::confirm());
-            $this->teleportToInstance($sender, $world);
+            $this->teleportToInstance($sender, $world, true);
         }else{
             $this->sendMessage($sender, "phaseworld.command.create.success", [basename($world->getFolderName())]);
         }
@@ -480,19 +488,21 @@ final class PhaseWorldCommand extends BaseCommand{
         }
 
         $instances = $this->plugin->getInstances();
-        if($this->createLimiter->isOverLimit($playerKey, static fn(string $worldName) : bool => isset($instances[$worldName]))){
+        $blocked = $this->createLimiter->check(
+            $playerKey,
+            static fn(string $worldName) : bool => isset($instances[$worldName]),
+            microtime(true)
+        );
+        if($blocked === CreateLimiter::OVER_LIMIT){
             $this->sendFailure($player, "phaseworld.command.create.failed.playerLimit", [
                 $this->plugin->getPhaseConfig()->maxInstancesPerPlayer,
                 $this->getName()
             ]);
-            return false;
-        }
-        $wait = $this->createLimiter->getWait($playerKey, microtime(true));
-        if($wait > 0.0){
+        }elseif($blocked === CreateLimiter::COOLDOWN){
+            $wait = $this->createLimiter->getWait($playerKey, microtime(true));
             $this->sendFailure($player, "phaseworld.command.create.failed.cooldown", [(int) ceil($wait)]);
-            return false;
         }
-        return true;
+        return $blocked === null;
     }
 
     /** Tells why the instance could not be created, the details of the folder and load failures are in the log */
@@ -585,8 +595,11 @@ final class PhaseWorldCommand extends BaseCommand{
     /**
      * Teleports the player to the given world's safe spawn behind a camera fade, and shows the instance name with a
      * sound when the fade is released: when the chunk the player arrives in is sent (at once without CameraAPI).
+     *
+     * @param bool $created Whether the instance was just created for the player, so that they are told it is still
+     *                      there when another plugin cancels the teleport
      */
-    private function teleportToInstance(Player $player, World $world) : void{
+    private function teleportToInstance(Player $player, World $world, bool $created = false) : void{
         $instanceName = basename($world->getFolderName());
         if($player->getWorld() === $world){
             $this->sendFailure($player, "phaseworld.command.join.already", [$instanceName]);
@@ -594,10 +607,8 @@ final class PhaseWorldCommand extends BaseCommand{
         }
 
         // The place to come back to is where the player was before the first instance, not the previous instance
-        if($this->plugin->getInstanceName($player->getWorld()) === null){
-            $this->returnPoints[$player] = $player->getPosition();
-        }
-        $this->joinFadeTracker->teleport(
+        $from = $this->plugin->getInstanceName($player->getWorld()) === null ? $player->getPosition() : null;
+        $teleported = $this->joinFadeTracker->teleport(
             $player,
             $world,
             function(Player $player, bool $arrived) use ($instanceName) : void{
@@ -606,6 +617,18 @@ final class PhaseWorldCommand extends BaseCommand{
                 }
             }
         );
+        if(!$teleported){
+            // The instance stays open (an empty one is closed by its timer), so the player can try again
+            $this->sendFailure(
+                $player,
+                $created ? "phaseworld.command.create.joinFailed" : "phaseworld.command.join.failed",
+                [$instanceName, $this->getName()]
+            );
+            return;
+        }
+        if($from !== null){
+            $this->returnPoints[$player] = $from;
+        }
     }
 
     /**

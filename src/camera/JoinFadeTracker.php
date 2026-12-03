@@ -65,13 +65,18 @@ final class JoinFadeTracker implements Listener{
      * when the fade is released.
      *
      * @param \Closure(Player, bool) : void $onArrived Receives whether the player is still in the world
+     *
+     * @return bool false if another plugin cancelled the teleport: the player stays, the fade is released at once and
+     *              $onArrived gets false (without CameraAPI it is not called)
      */
-    public function teleport(Player $player, World $world, \Closure $onArrived, ?Vector3 $near = null) : void{
+    public function teleport(Player $player, World $world, \Closure $onArrived, ?Vector3 $near = null) : bool{
         $spawn = $world->getSafeSpawn($near);
         if(!class_exists(Camera::class)){
-            $player->teleport($spawn);
+            if(!$player->teleport($spawn)){
+                return false;
+            }
             $onArrived($player, true);
-            return;
+            return true;
         }
 
         $this->cancel($player);
@@ -82,7 +87,7 @@ final class JoinFadeTracker implements Listener{
               ->stay($this->maxWaitSeconds)
               ->out(self::FADE_OUT_SECONDS)
               ->send();
-        $player->teleport($spawn);
+        $teleported = $player->teleport($spawn);
 
         $join = new PendingJoin(
             $world->getFolderName(),
@@ -92,6 +97,12 @@ final class JoinFadeTracker implements Listener{
             $onArrived
         );
         $this->pending[$player->getId()] = $join;
+        if(!$teleported){
+            // Cancelled by another plugin: the normal release ends the fade at once. $onArrived is told the player did
+            // not arrive, so a callback that only reacts to an arrival does nothing.
+            $this->release($player, $join);
+            return false;
+        }
 
         // The longest wait
         $this->scheduleRelease(
@@ -102,6 +113,7 @@ final class JoinFadeTracker implements Listener{
         if($player->hasReceivedChunk($join->chunkX, $join->chunkZ)){
             $this->onChunkReady($player, $join); // e.g. the player was in the world already
         }
+        return true;
     }
 
     /** Whether a player is on the way to the world, which then is not empty even if nobody is in it yet */
@@ -126,7 +138,10 @@ final class JoinFadeTracker implements Listener{
         unset($this->pending[$event->getPlayer()->getId()]);
     }
 
-    /** Forgets the pending join of the player, e.g. a new join replaces it */
+    /**
+     * Forgets the pending join of the player. A new move replaces the previous one without a word: its fade is taken
+     * over by the new fade, and its callback is never called.
+     */
     private function cancel(Player $player) : void{
         unset($this->pending[$player->getId()]);
     }

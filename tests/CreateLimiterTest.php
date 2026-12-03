@@ -51,4 +51,24 @@ final class CreateLimiterTest extends TestCase{
         $until = new \ReflectionProperty($limiter, "until");
         self::assertSame(["b"], array_keys($until->getValue($limiter)));
     }
+
+    public function testCheckTellsTheLimitBeforeTheWait() : void{
+        $limiter = new CreateLimiter(1, 30.0);
+        $open = static fn(string $world) : bool => true;
+        self::assertNull($limiter->check("a", $open, 0.0));
+
+        $limiter->record("a", "w1", 0.0);
+        self::assertSame(CreateLimiter::OVER_LIMIT, $limiter->check("a", $open, 5.0));
+        self::assertSame(CreateLimiter::COOLDOWN, $limiter->check("a", static fn(string $world) : bool => false, 5.0));
+        self::assertNull($limiter->check("a", static fn(string $world) : bool => false, 31.0));
+    }
+
+    public function testForgetDropsAClosedInstance() : void{
+        $limiter = new CreateLimiter(1, 0.0);
+        $limiter->record("a", "w1", 0.0);
+        $limiter->forget("w1");
+
+        self::assertNull($limiter->check("a", static fn(string $world) : bool => true, 0.0));
+        self::assertSame([], (new \ReflectionProperty($limiter, "owned"))->getValue($limiter));
+    }
 }

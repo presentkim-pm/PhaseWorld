@@ -29,10 +29,15 @@ namespace kim\present\phaseworld\command;
 
 /**
  * The per player limits of creating instances with the command: how many created instances a player has open, and the
- * wait between two creations. The API is not limited by it. Nothing is kept for a player who has nothing open and no
- * wait left, so it does not grow.
+ * wait between two creations. The API is not limited by it. An instance is dropped from it when it closes, and what is
+ * left of a closed one that was missed is pruned when the player is checked next, so it does not grow.
  */
 final class CreateLimiter{
+    /** {@link check()} says the player has as many open instances as they may have */
+    public const OVER_LIMIT = "over-limit";
+    /** {@link check()} says the player has to wait */
+    public const COOLDOWN = "cooldown";
+
     /** @var array<string, array<string, true>> player key => world names of the instances the player created */
     private array $owned = [];
 
@@ -47,6 +52,20 @@ final class CreateLimiter{
 
     public function isActive() : bool{
         return $this->maxPerPlayer > 0 || $this->cooldown > 0.0;
+    }
+
+    /**
+     * Why the player may not create an instance now, null if they may. The limit is checked before the wait.
+     *
+     * @param \Closure(string) : bool $isOpen Whether the instance of the world name is still open
+     *
+     * @return self::OVER_LIMIT|self::COOLDOWN|null
+     */
+    public function check(string $key, \Closure $isOpen, float $now) : ?string{
+        if($this->isOverLimit($key, $isOpen)){
+            return self::OVER_LIMIT;
+        }
+        return $this->getWait($key, $now) > 0.0 ? self::COOLDOWN : null;
     }
 
     /**
@@ -75,6 +94,18 @@ final class CreateLimiter{
                 }
             }
             $this->until[$key] = $now + $this->cooldown;
+        }
+    }
+
+    /** Forgets a closed instance, whoever created it */
+    public function forget(string $worldName) : void{
+        foreach($this->owned as $key => $worlds){
+            unset($worlds[$worldName]);
+            if(count($worlds) === 0){
+                unset($this->owned[$key]);
+            }else{
+                $this->owned[$key] = $worlds;
+            }
         }
     }
 
