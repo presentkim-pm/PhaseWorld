@@ -139,10 +139,8 @@ final class PhaseWorldProvider implements WritableWorldProvider{
             return;
         }
 
-        foreach($this->template->getAllChunks($skipCorrupted, $logger) as $xz => $chunkData){
-            [$x, $z] = $xz;
-            yield [$x, $z] => new LoadedChunkData(TemplateData::cloneChunk($chunkData->getData()), false, 0);
-        }
+        // The template gives chunks that the caller may change, so they are not copied again
+        yield from $this->template->getAllChunks($skipCorrupted, $logger);
     }
 
     public function calculateChunkCount() : int{

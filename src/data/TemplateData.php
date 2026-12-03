@@ -110,8 +110,9 @@ final class TemplateData{
 
     /**
      * Every chunk of the template. The chunks are listed by the provider, so they are read from the disk even when they
-     * are in the cache: the cached chunk is what is given then, and the others are not cached, so that going through
-     * the whole map does not push the cache out.
+     * are in the cache: a copy of the cached chunk is what is given then, and the others are not cached, so that going
+     * through the whole map does not push the cache out. A chunk that was not cached is a new object that nothing else
+     * holds, so it is given as it is and the caller may change it.
      *
      * @return \Generator<array{int, int}, LoadedChunkData, void, void>
      * @throws \LogicException if the template is closed
@@ -125,9 +126,11 @@ final class TemplateData{
     private function generateAllChunks(bool $skipCorrupted, ?\Logger $logger) : \Generator{
         foreach($this->provider->getAllChunks($skipCorrupted, $logger) as $coords => $loaded){
             $cached = $this->chunks[World::chunkHash($coords[0], $coords[1])] ?? null;
-            yield $coords => $cached === null
-                ? $loaded
-                : new LoadedChunkData($cached, false, LoadedChunkData::FIXER_FLAG_NONE);
+            yield $coords => new LoadedChunkData(
+                $cached === null ? $loaded->getData() : self::cloneChunk($cached),
+                false,
+                LoadedChunkData::FIXER_FLAG_NONE
+            );
         }
     }
 

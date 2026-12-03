@@ -59,7 +59,9 @@ final class TemplateDataTest extends TestCase{
             public function close() : void{}
 
             public function getAllChunks(bool $skipCorrupted = false, ?\Logger $logger = null) : \Generator{
-                yield from [];
+                foreach($this->chunks as $x => $data){
+                    yield [$x, 0] => new LoadedChunkData($data, false, LoadedChunkData::FIXER_FLAG_NONE);
+                }
             }
 
             public function calculateChunkCount() : int{ return count($this->chunks); }
@@ -92,6 +94,25 @@ final class TemplateDataTest extends TestCase{
         self::assertSame(2, $loads);
 
         self::assertSame(1, $template->calculateChunkCount());
+    }
+
+    public function testAllChunksCopiesOnlyTheCachedOnes() : void{
+        $loads = 0;
+        $fresh = $this->createChunkData();
+        $cached = $this->createChunkData();
+        $provider = $this->createProvider([0 => $cached, 1 => $fresh], $loads);
+        BedrockWorldData::generate($this->dir, "t", new WorldCreationOptions());
+        $template = new TemplateData($provider, new BedrockWorldData($this->dir . "/level.dat"), 0, 256);
+        $inCache = $template->getChunk(0, 0);
+
+        $all = [];
+        foreach($template->getAllChunks() as $xz => $loaded){
+            $all[$xz[0]] = $loaded->getData();
+        }
+
+        self::assertNotSame($inCache, $all[0]);
+        self::assertSame($fresh, $all[1]);
+        self::assertSame(1, $template->getCachedChunkCount());
     }
 
     public function testLeastRecentlyUsedChunkIsDroppedOverTheLimit() : void{
