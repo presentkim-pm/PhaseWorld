@@ -34,14 +34,12 @@ use pocketmine\world\format\io\WorldProviderManagerEntry;
 final class PhaseProviderEntry extends WorldProviderManagerEntry{
     public function __construct(private readonly PhaseWorld $plugin){
         parent::__construct(function(string $path) use ($plugin) : bool{
-            // Normalize path separators
+            // The world has to be in the instance directory itself, not just have it somewhere in its path
             $normalizedPath = str_replace("\\", "/", $path);
-            
-            // Check directory constraint
-            if(!str_contains($normalizedPath, PhaseWorld::PHASE_INSTANCE_DIR)){
+            if(basename(dirname($normalizedPath)) !== rtrim(PhaseWorld::PHASE_INSTANCE_DIR, "/")){
                 return false;
             }
-            
+
             // Check name pattern: template#id
             $templateName = InstanceName::getTemplateName($path);
             return $templateName !== null && $plugin->getTemplate($templateName) !== null;
