@@ -27,12 +27,14 @@ declare(strict_types=1);
 
 namespace kim\present\phaseworld\data;
 
+use pocketmine\utils\Utils;
 use pocketmine\world\format\io\ChunkData;
 use pocketmine\world\format\io\LoadedChunkData;
 use pocketmine\world\format\io\WorldData;
 use pocketmine\world\format\io\WorldProvider;
 use pocketmine\world\World;
 
+/** The chunks of a template world, read once and shared by every instance of it */
 final class TemplateData{
     /**
      * Least recently used first. The chunks that do not exist are cached as null.
@@ -107,20 +109,21 @@ final class TemplateData{
     }
 
     /**
-     * Every chunk of the template. A chunk in the cache is not read again, the others are read from the provider
-     * without being cached, so that going through the whole map does not push the cache out.
+     * Every chunk of the template. The chunks are listed by the provider, so they are read from the disk even when they
+     * are in the cache: the cached chunk is what is given then, and the others are not cached, so that going through
+     * the whole map does not push the cache out.
      *
      * @return \Generator<array{int, int}, LoadedChunkData, void, void>
      * @throws \LogicException if the template is closed
      */
-    public function getAllChunks() : \Generator{
+    public function getAllChunks(bool $skipCorrupted = false, ?\Logger $logger = null) : \Generator{
         $this->assertOpen();
-        return $this->generateAllChunks();
+        return $this->generateAllChunks($skipCorrupted, $logger);
     }
 
     /** @return \Generator<array{int, int}, LoadedChunkData, void, void> */
-    private function generateAllChunks() : \Generator{
-        foreach($this->provider->getAllChunks() as $coords => $loaded){
+    private function generateAllChunks(bool $skipCorrupted, ?\Logger $logger) : \Generator{
+        foreach($this->provider->getAllChunks($skipCorrupted, $logger) as $coords => $loaded){
             $cached = $this->chunks[World::chunkHash($coords[0], $coords[1])] ?? null;
             yield $coords => $cached === null
                 ? $loaded
@@ -138,7 +141,22 @@ final class TemplateData{
         return $this->closed;
     }
 
-    /** Closes the provider and drops the cache, closing again does nothing */
+    /** A copy of the chunk that can be changed without touching the original */
+    public static function cloneChunk(ChunkData $source) : ChunkData{
+        return new ChunkData(
+            Utils::cloneObjectArray($source->getSubChunks()),
+            $source->isPopulated(),
+            Utils::cloneObjectArray($source->getEntityNBT()),
+            Utils::cloneObjectArray($source->getTileNBT())
+        );
+    }
+
+    /**
+     * Closes the provider and drops the cache, closing again does nothing. The registry closes the templates, so
+     * other plugins have no reason to call it: instances read their chunks from the template.
+     *
+     * @internal
+     */
     public function close() : void{
         if($this->closed){
             return;
