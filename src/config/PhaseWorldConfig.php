@@ -40,6 +40,21 @@ final readonly class PhaseWorldConfig{
     /** Seconds the timeout has to be longer than the longest join wait */
     private const EMPTY_TIMEOUT_MARGIN = 5.0;
 
+    /** Every key of config.yml, a key that is not here is warned about as a typo */
+    public const KNOWN_KEYS = [
+        "join-fade-max-wait",
+        "toast",
+        "feedback-sound",
+        "player-feedback-toggle",
+        "first-use-hint",
+        "max-instances",
+        "max-instances-per-player",
+        "create-cooldown",
+        "empty-instance-timeout",
+        "template-cache-max-chunks"
+    ];
+    private const MAX_CREATE_COOLDOWN = 3600.0;
+
     public function __construct(
         /** Longest time to keep the join fade while the destination chunk is not sent, in seconds */
         public float $joinFadeMaxWait = self::DEFAULT_JOIN_FADE_MAX_WAIT,
@@ -56,8 +71,55 @@ final readonly class PhaseWorldConfig{
         /** Seconds an instance may stay without players before it is closed, 0 to never close it */
         public float $emptyInstanceTimeout = 0.0,
         /** The most chunks one template keeps in memory, 0 for no limit */
-        public int $templateCacheMaxChunks = 0
+        public int $templateCacheMaxChunks = 0,
+        /** The most open instances one player can have made with the command, 0 for no limit */
+        public int $maxInstancesPerPlayer = 0,
+        /** Seconds a player has to wait between two creations with the command, 0 for no wait */
+        public float $createCooldown = 0.0
     ){}
+
+    /**
+     * The keys of the config that are not known, each with the known key it is most likely meant to be (null if none is
+     * close).
+     *
+     * @param array<array-key, mixed> $data The content of the config
+     *
+     * @return array<string, string|null> unknown key => the closest known key
+     */
+    public static function findUnknownKeys(array $data) : array{
+        $unknown = [];
+        foreach(array_keys($data) as $key){
+            $key = (string) $key;
+            if(in_array($key, self::KNOWN_KEYS, true)){
+                continue;
+            }
+            $closest = null;
+            $distance = 4; // up to 3 edits
+            foreach(self::KNOWN_KEYS as $known){
+                $d = levenshtein(strtolower($key), $known);
+                if($d < $distance){
+                    $distance = $d;
+                    $closest = $known;
+                }
+            }
+            $unknown[$key] = $closest;
+        }
+        return $unknown;
+    }
+
+    /** One line that tells the settings in effect, for the log of the start */
+    public function summarize() : string{
+        $on = static fn(bool $value) : string => $value ? "on" : "off";
+        $zero = static fn(int|float $value, string $unit = "") : string => $value > 0 ? $value . $unit : "off";
+        return "Settings: toast " . $on($this->toast)
+            . ", feedback-sound " . $on($this->feedbackSound)
+            . ", max-instances " . $zero($this->maxInstances)
+            . ", max-instances-per-player " . $zero($this->maxInstancesPerPlayer)
+            . ", create-cooldown " . $zero($this->createCooldown, "s")
+            . ", empty-instance-timeout " . $zero($this->emptyInstanceTimeout, "s")
+            . ", template-cache-max-chunks " . $zero($this->templateCacheMaxChunks)
+            . ", join-fade-max-wait " . $this->joinFadeMaxWait . "s";
+    }
 
     /** Reads the config, the warnings about wrong values go to the logger when it is given */
     public static function fromConfig(Config $config, ?\Logger $logger = null) : self{
@@ -65,6 +127,9 @@ final readonly class PhaseWorldConfig{
         $result = self::fromReader($reader);
         if($logger !== null){
             $reader->logWarnings($logger);
+            foreach(self::findUnknownKeys($config->getAll()) as $key => $closest){
+                $logger->warning("Unknown key '$key' in config.yml is ignored" . ($closest === null ? "" : ", did you mean '$closest'?"));
+            }
         }
         return $result;
     }
@@ -88,7 +153,9 @@ final readonly class PhaseWorldConfig{
             $reader->bool("first-use-hint", true),
             $reader->int("max-instances", 0, 0),
             $emptyTimeout,
-            $reader->int("template-cache-max-chunks", 0, 0)
+            $reader->int("template-cache-max-chunks", 0, 0),
+            $reader->int("max-instances-per-player", 0, 0),
+            $reader->float("create-cooldown", 0.0, 0.0, self::MAX_CREATE_COOLDOWN)
         );
     }
 }

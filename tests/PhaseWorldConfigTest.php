@@ -27,7 +27,44 @@ final class PhaseWorldConfigTest extends TestCase{
         self::assertSame(0, $config->maxInstances);
         self::assertSame(0.0, $config->emptyInstanceTimeout);
         self::assertSame(0, $config->templateCacheMaxChunks);
+        self::assertSame(0, $config->maxInstancesPerPlayer);
+        self::assertSame(0.0, $config->createCooldown);
         self::assertSame([], $reader?->getWarnings());
+    }
+
+    public function testPlayerLimitsAreReadAndClamped() : void{
+        $config = $this->read(["max-instances-per-player" => 2, "create-cooldown" => 30]);
+        self::assertSame(2, $config->maxInstancesPerPlayer);
+        self::assertSame(30.0, $config->createCooldown);
+
+        $clamped = $this->read(["max-instances-per-player" => -1, "create-cooldown" => 99999], $reader);
+        self::assertSame(0, $clamped->maxInstancesPerPlayer);
+        self::assertSame(3600.0, $clamped->createCooldown);
+        self::assertCount(2, $reader?->getWarnings() ?? []);
+    }
+
+    public function testUnknownKeysAreFoundWithTheClosestKnownOne() : void{
+        $unknown = PhaseWorldConfig::findUnknownKeys([
+            "toast" => true,
+            "max-instance" => 3,
+            "empty-instance-timeot" => 30,
+            "something-else-entirely" => 1
+        ]);
+
+        self::assertSame(
+            ["max-instance" => "max-instances", "empty-instance-timeot" => "empty-instance-timeout", "something-else-entirely" => null],
+            $unknown
+        );
+        self::assertSame([], PhaseWorldConfig::findUnknownKeys(array_fill_keys(PhaseWorldConfig::KNOWN_KEYS, 1)));
+    }
+
+    public function testSummaryMentionsTheLimits() : void{
+        $summary = (new PhaseWorldConfig(maxInstances: 5, emptyInstanceTimeout: 30.0, maxInstancesPerPlayer: 1))->summarize();
+
+        self::assertStringContainsString("max-instances 5", $summary);
+        self::assertStringContainsString("max-instances-per-player 1", $summary);
+        self::assertStringContainsString("create-cooldown off", $summary);
+        self::assertStringContainsString("empty-instance-timeout 30s", $summary);
     }
 
     public function testValuesAreRead() : void{

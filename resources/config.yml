@@ -21,6 +21,14 @@ first-use-hint: true
 # The most instances that can be open at once, a new instance is refused over it. [int: >= 0] (default: 0, no limit)
 max-instances: 0
 
+# The most open instances one player can have made with /phaseworld create. [int: >= 0] (default: 0, no limit)
+# Only the command is limited, createInstance() of the API only counts for max-instances. Closed instances do not count.
+max-instances-per-player: 0
+
+# Seconds a player has to wait after /phaseworld create before they can create another instance. [float: seconds, 0 ~ 3600] (default: 0.0, no wait)
+# Only the command is limited, the API and the console are not.
+create-cooldown: 0.0
+
 # Close an instance that has had no players for this long. [float: seconds, 0 or >= 10] (default: 0.0, never close)
 # An instance that nobody joined counts from its creation, and one that a player is moving into does not count as empty.
 # A value above 0 is raised to join-fade-max-wait + 5 seconds (at least 10). 30 seconds or more is recommended.
@@ -29,3 +37,7 @@ empty-instance-timeout: 0.0
 # The most chunks of one template kept in memory, the least recently used ones are dropped over it. [int: >= 0] (default: 0, no limit)
 # Dropped chunks are read from the template folder again when an instance needs them.
 template-cache-max-chunks: 0
+
+# If you let players use /phaseworld create (the phaseworld.command.create permission), set max-instances,
+# max-instances-per-player, create-cooldown, empty-instance-timeout and template-cache-max-chunks first:
+# every instance keeps the chunks it read in memory, and nothing else stops a player from filling the server.
