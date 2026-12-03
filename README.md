@@ -78,14 +78,16 @@ is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
 * `/phaseworld leave`: Leave the instance you are in without closing it. You go back to where you were before you moved
   into an instance, or to the spawn of the default world if that world is gone.
 * `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players in it are told and moved
-  out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a form
-  (a warning sound when it opens, a dispose sound when the instance is closed). The console only gets the command to
-  confirm it, and `/phaseworld close <instance> confirm` closes it at once, for the console and for players alike.
+  out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a
+  form (a warning sound when it opens, a dispose sound when the instance is closed). The console only gets the command
+  to confirm it, and `/phaseworld close <instance> confirm` closes it at once, for the console and for players alike.
   There is no owner of an instance: whoever has the `close` permission can close any instance.
 * `/phaseworld help`: List the sub commands you can use, with their usage and description.
 * `/phaseworld reload`: Bring the templates in line with `plugin_data/PhaseWorld/templates/`: new folders are loaded,
-  templates without open instances are opened again (so changed worlds are picked up), and templates whose folder is gone
-  are removed. Templates with open instances are left as they are until the instances are closed. The result lists the
+  templates whose `level.dat` (or folder, if there is none) changed since they were opened and that have no open
+  instances are opened again, and templates whose folder is gone are removed. Templates that did not change are left
+  open. Templates with open instances are left as they are until the instances are closed. Folders that start with a
+  dot are ignored. The result lists the
   names in each group, and the folders it skipped (with the reason in the server log).
 
 A player with no template or instance to pick gets a message instead of an empty form.
@@ -109,8 +111,8 @@ the sub command:
 The sub command permissions are op by default too, so nothing changes until you grant one.
 
 Players who may create instances should also be able to leave them, so give `create` and `join` together with `leave`.
-Give `create` only along with `max-instances` and `empty-instance-timeout` in the config: every instance stays in memory
-until it is closed. `close` works on any instance, there is no owner, so keep it for staff.
+If you give `create` to players, also set `max-instances` and `empty-instance-timeout` in the config, because every
+instance stays in memory until it is closed. `close` works on any instance, there is no owner, so keep it for staff.
 
 The client auto-completes the sub commands, the
 template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
@@ -132,7 +134,7 @@ player, when `player-feedback-toggle` is on.
 `plugin_data/PhaseWorld/config.yml`, which is read when the server starts: restart the server after a change.
 
 * `join-fade-max-wait` (default `3.0`): the longest time in seconds the camera fade of a join waits for the destination
-  chunk. `0` releases the fade as soon as the fade-in is over.
+  chunk, at most `30`. `0` releases the fade as soon as the fade-in is over.
 * `toast` (default `true`): show the arrival in an instance as a toast instead of the title and the chat message. A toast
   needs the toast pack, which a server that requires its resource packs (`force_resources: true`) sends to everyone. On a
   server that does not, the toast falls back to the action bar.
@@ -141,11 +143,14 @@ player, when `player-feedback-toggle` is on.
   lower them. The command is shared with the other plugins that use play-sound-utils.
 * `first-use-hint` (default `true`): show the action bar hint the first time a player joins an instance.
 * `max-instances` (default `0`): the most instances open at once, `0` for no limit. Over it, creating an instance fails.
-* `empty-instance-timeout` (default `0`): close an instance that has had no players for this many seconds, `0` to never
-  close one. An instance nobody joined counts from its creation.
-* `template-cache-max-chunks` (default `0`): the most chunks of one template kept in memory, `0` for no limit. The least
-  recently used chunks are dropped over it and read from the template folder again when an instance needs them. For a template of several
-  thousand chunks, a limit like `1024` keeps the memory in check, and `0` suits small maps.
+* `empty-instance-timeout` (default `0.0`): close an instance that has had no players for this many seconds, `0` to never
+  close one. An instance nobody joined counts from its creation, and one that a player is moving into does not count as
+  empty. A value above `0` is raised to `join-fade-max-wait` + 5 seconds (at least 10) with a warning; 30 seconds or
+  more is a good choice.
+* `template-cache-max-chunks` (default `0`): the most chunks that **each template** keeps in memory, `0` for no limit.
+  The least recently used chunks are dropped over it and read from the template folder again when an instance needs
+  them. A chunk takes roughly 50 to 150 KB, so a limit of `4096` keeps one template under about 400 MB. The limit is
+  per template: with several templates the total is up to the limit times their number, and `0` suits small maps.
 
 A value of the wrong type is replaced by the default, and a value out of range is set to the nearest limit. Both are
 logged as a warning.
@@ -203,7 +208,8 @@ fails.
 ### Closing and Cleaning Up
 
 Instances are removed automatically when their world is unloaded and when the plugin is disabled or the server stops;
-stale instance folders left by a crash are deleted on the next start. To close an instance yourself:
+stale instance folders left by a crash are deleted on the next start. Only folders named like an instance are touched
+(the number of the others is logged), and a folder that could not be deleted is tried again on the next start. To close an instance yourself:
 
 ```php
 // Unloads the world, which moves the players in it to the default world, and deletes the instance folder
@@ -216,7 +222,8 @@ $world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 To tell the players or move them away before the world is unloaded, add a hook. It runs when an instance is about to be
 unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or another plugin),
 after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world. The unload goes
-on after the hook, so what you tell the players is true:
+on after the hook, so what you tell the players is true. If a plugin unloads a world by force and cancels the event on
+its own, the hook does not run, because nobody can tell that from a cancelled unload:
 
 ```php
 use kim\present\phaseworld\instance\InstanceCloseReason;
@@ -232,14 +239,14 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | Method | Returns |
 |---|---|
 | `getTemplate(string $name)` | The `TemplateData` of a template, or `null` |
-| `getTemplates()` | Every template, name => `TemplateData` (read only: do not close them) |
+| `getTemplates()` | Deprecated: use `getTemplateNames()` and `getTemplate()` |
 | `getTemplateNames()` | The names of the loaded templates |
 | `getInstances()` | Every instance, world name (with `.phase_instance/`) => template name |
 | `getInstanceNames()` | The names (`template#id`, no prefix) of every instance |
 | `getInstanceWorld(string $name)` | The world of an instance, or `null` |
 | `getInstanceName(World $world)` | The name of the instance the world is, or `null` |
 | `createInstance(string $template)` | The world name, or `null` |
-| `createInstanceOrThrow(string $template)` | The `World`, or throws `InstanceCreateException` |
+| `createInstanceOrThrow(string $template)` | The `World`, or throws `InstanceCreateException` (prefer it: it tells why it failed) |
 | `closeInstance(string $name)` | `true` if it was closed |
 | `removeInstance(string $name)` | Forgets the instance and deletes its folder, without unloading the world |
 | `reloadTemplates()` | A `ReloadResult` (loaded, refreshed, removed, keptInUse, skipped) |
