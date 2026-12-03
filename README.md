@@ -39,10 +39,10 @@
 ## Requirements
 
 * [axolotl-pm/PocketMine-MP](https://github.com/axolotl-pm/PocketMine-MP) `5.51` or higher (`plugin.yml` `api: [5.51.0]`),
-  which uses BedrockProtocol 64 (Bedrock `1.26.60`).
+  which uses BedrockProtocol `64.0.2` (Bedrock `1.26.60`, protocol 2225).
 * PHP `8.4` or higher.
 * Optional: the [CameraAPI](https://github.com/presentkim-pm/CameraAPI) `2.0` plugin adds a fade effect when teleporting.
-* The version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) `5.42`+ is kept on the
+* For the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) `5.42` or higher, use the
   [`legacy/pmmp-5.44`](https://github.com/presentkim-pm/PhaseWorld/tree/legacy/pmmp-5.44) branch.
 
 ## Downloads
@@ -72,9 +72,9 @@ is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
 
 * `/phaseworld list [template|instance]`: List the loaded templates and the active instances (both without an argument).
 * `/phaseworld create [template]`: Create a new instance from a template and teleport to it. Without a template, a
-  player gets a form to pick one.
-* `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists them. A player
-  who is in the instance already gets a message instead.
+  player gets a form to pick one. A player can be limited with `max-instances-per-player` and `create-cooldown`.
+* `/phaseworld join [instance]`: Teleport to an instance (`template#id`). Without an instance, a form lists the others
+  (not the one the player is in). A player who is in the instance already gets a message instead.
 * `/phaseworld leave`: Leave the instance you are in without closing it. You go back to where you were before you moved
   into an instance, or to the spawn of the default world if that world is gone.
 * `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players in it are told and moved
@@ -83,12 +83,15 @@ is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
   to confirm it, and `/phaseworld close <instance> confirm` closes it at once, for the console and for players alike.
   There is no owner of an instance: whoever has the `close` permission can close any instance.
 * `/phaseworld help`: List the sub commands you can use, with their usage and description.
-* `/phaseworld reload`: Bring the templates in line with `plugin_data/PhaseWorld/templates/`: new folders are loaded,
-  templates whose `level.dat` (or folder, if there is none) changed since they were opened and that have no open
-  instances are opened again, and templates whose folder is gone are removed. Templates that did not change are left
-  open. Templates with open instances are left as they are until the instances are closed. Folders that start with a
-  dot are ignored. The result lists the
-  names in each group, and the folders it skipped (with the reason in the server log).
+* `/phaseworld reload [force]`: Bring the templates in line with `plugin_data/PhaseWorld/templates/`: new folders are
+  loaded, templates that changed since they were opened and that have no open instances are opened again, and templates
+  whose folder is gone are removed. A template counts as changed when its `level.dat` or a file in its `db/` or
+  `region/` folder has another modification time or size, or a file was added or removed (the log files of LevelDB are
+  ignored). With `force`, every template without open instances is opened again, for a change that this cannot see.
+  Templates that did not change are left open, and templates with open instances are left as they are until the
+  instances are closed. A template that fails to open again is removed and reported as skipped. Folders that start with
+  a dot are ignored. The result lists the names in each group, and the folders it skipped (with the reason in the
+  server log).
 
 A player with no template or instance to pick gets a message instead of an empty form.
 
@@ -110,9 +113,10 @@ the sub command:
 
 The sub command permissions are op by default too, so nothing changes until you grant one.
 
-Players who may create instances should also be able to leave them, so give `create` and `join` together with `leave`.
-If you give `create` to players, also set `max-instances` and `empty-instance-timeout` in the config, because every
-instance stays in memory until it is closed. `close` works on any instance, there is no owner, so keep it for staff.
+Players who may create instances should also be allowed to leave them, so give `create` and `join` together with
+`leave`. If you give `create` to players, also set `max-instances`, `max-instances-per-player`, `create-cooldown`,
+`empty-instance-timeout` and `template-cache-max-chunks` in the config, because every instance stays in memory until it
+is closed. `close` works on any instance, there is no owner, so keep it for staff.
 
 The client auto-completes the sub commands, the
 template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
@@ -143,6 +147,14 @@ player, when `player-feedback-toggle` is on.
   lower them. The command is shared with the other plugins that use play-sound-utils.
 * `first-use-hint` (default `true`): show the action bar hint the first time a player joins an instance.
 * `max-instances` (default `0`): the most instances open at once, `0` for no limit. Over it, creating an instance fails.
+  Every registered instance counts, also one that another plugin loaded with `WorldManager::loadWorld()`.
+* `max-instances-per-player` (default `0`): the most open instances that one player can have made with
+  `/phaseworld create`, `0` for no limit. Closed instances do not count, and the count is kept for the player across
+  rejoins until the server restarts. Only the command is limited: the console and `createInstance()` of the API are
+  held by `max-instances` only.
+* `create-cooldown` (default `0.0`): seconds a player has to wait after `/phaseworld create` before they can create
+  another instance, at most `3600`, `0` for no wait. A failed create does not start the wait, and only the command is
+  limited.
 * `empty-instance-timeout` (default `0.0`): close an instance that has had no players for this many seconds, `0` to never
   close one. An instance nobody joined counts from its creation, and one that a player is moving into does not count as
   empty. A value above `0` is raised to `join-fade-max-wait` + 5 seconds (at least 10) with a warning; 30 seconds or
@@ -153,7 +165,8 @@ player, when `player-feedback-toggle` is on.
   per template: with several templates the total is up to the limit times their number, and `0` suits small maps.
 
 A value of the wrong type is replaced by the default, and a value out of range is set to the nearest limit. Both are
-logged as a warning.
+logged as a warning, and so is a key that is not known (with the closest known key, in case of a typo). The settings in
+effect are logged in one line when the plugin is enabled.
 
 ### Languages
 
@@ -208,8 +221,9 @@ fails.
 ### Closing and Cleaning Up
 
 Instances are removed automatically when their world is unloaded and when the plugin is disabled or the server stops;
-stale instance folders left by a crash are deleted on the next start. Only folders named like an instance are touched
-(the number of the others is logged), and a folder that could not be deleted is tried again on the next start. To close an instance yourself:
+stale instance folders left by a crash are deleted on the next start, in one background task. Only folders named like an
+instance are touched (the count of skipped folders is logged), and a folder that could not be deleted is tried again on
+the next start. To close an instance yourself:
 
 ```php
 // Unloads the world, which moves the players in it to the default world, and deletes the instance folder
@@ -224,6 +238,9 @@ unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disa
 after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world. The unload goes
 on after the hook, so what you tell the players is true. If a plugin unloads a world by force and cancels the event on
 its own, the hook does not run, because nobody can tell that from a cancelled unload:
+
+When an instance is closed with the command or `closeInstance()`, the hook of the plugin moves the players back to where
+they were before and tells them. When another plugin unloads it, PocketMine moves the players to the default world.
 
 ```php
 use kim\present\phaseworld\instance\InstanceCloseReason;
@@ -247,10 +264,13 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | `getInstanceName(World $world)` | The name of the instance the world is, or `null` |
 | `createInstance(string $template)` | The world name, or `null` |
 | `createInstanceOrThrow(string $template)` | The `World`, or throws `InstanceCreateException` (prefer it: it tells why it failed) |
-| `closeInstance(string $name)` | `true` if it was closed |
+| `closeInstance(string $name[, InstanceCloseReason $reason])` | `true` if it was closed |
 | `removeInstance(string $name)` | Forgets the instance and deletes its folder, without unloading the world |
-| `reloadTemplates()` | A `ReloadResult` (loaded, refreshed, removed, keptInUse, skipped) |
+| `reloadTemplates([bool $force])` | A `ReloadResult` (loaded, refreshed, removed, keptInUse, skipped); `$force` opens every template without instances again |
 | `loadTemplate(string $name, string $path)` | `true` if it was loaded |
+| `loadTemplatesFromDirectory(string $dir)` | The number of the folders of the directory that were newly loaded as templates |
+| `getPhaseConfig()` | The `PhaseWorldConfig` with the values of `config.yml` |
+| `isToastEnabled()` | Whether `toast` is on in the config |
 | `addInstancePreCloseHook(\Closure $hook)` | Nothing |
 
 ### Events
@@ -297,7 +317,11 @@ out of it, or it may load, save or teleport into an instance that PhaseWorld is 
 * **Memory Usage**: Templates are cached in RAM, and every chunk that an instance reads is kept. A template can grow to
   about the size of its whole loaded chunk area in memory, so count the world sizes of all the templates you use. Set
   `template-cache-max-chunks` to put an upper limit on each template, at the cost of reading the dropped chunks from
-  the disk again.
+  the disk again. That limit is only for the template cache: an instance keeps its own copy of every chunk it read, so
+  the total is about the template caches plus the number of instances times the chunks one instance read. Estimate it
+  with `max-instances`.
+* **Reload Detection**: `reload` compares the modification time, size and number of the files in the template folder
+  (`level.dat`, `db/`, `region/`). A change that leaves them as they are is only seen with `reload force`.
 
 ## License
 
