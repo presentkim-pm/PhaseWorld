@@ -49,7 +49,8 @@
 
 Download `PhaseWorld.phar` from [GitHub Releases][releases-url]. The libraries it uses (`presentkim/closure-form-utils`,
 `presentkim/config-reader`, `presentkim/libasynform`, `presentkim/libcommand`, `presentkim/libmultilingual`,
-`presentkim/play-sound-utils`, `presentkim/toast-utils`, `sof3/await-generator`) are bundled into the phar.
+`presentkim/play-sound-utils`, `presentkim/toast-utils`, `sof3/await-generator`) and their dependencies are bundled
+into the phar.
 
 For development, `composer install` then `composer test` runs the PHPUnit tests and `composer analyse` runs PHPStan
 (level 9 with the strict rules).
@@ -78,8 +79,9 @@ is 12 hexadecimal characters (e.g. `lobby#a1b2c3d4e5f6`).
   into an instance, or to the spawn of the default world if that world is gone.
 * `/phaseworld close [instance] [confirm]`: Close an instance and delete its folder. The players in it are told and moved
   out first, like `leave` does. Without an instance, a player closes the instance they are in. A player confirms it in a form
-  (a warning sound when it opens, a dispose sound when the instance is closed); the console, or anyone who adds
-  `confirm`, closes it at once after the console is told the command to confirm.
+  (a warning sound when it opens, a dispose sound when the instance is closed). The console only gets the command to
+  confirm it, and `/phaseworld close <instance> confirm` closes it at once, for the console and for players alike.
+  There is no owner of an instance: whoever has the `close` permission can close any instance.
 * `/phaseworld help`: List the sub commands you can use, with their usage and description.
 * `/phaseworld reload`: Bring the templates in line with `plugin_data/PhaseWorld/templates/`: new folders are loaded,
   templates without open instances are opened again (so changed worlds are picked up), and templates whose folder is gone
@@ -104,7 +106,13 @@ the sub command:
 | `phaseworld.command.reload` | `/phaseworld reload` |
 | `phaseworld.command.help` | `/phaseworld help` |
 
-The sub command permissions are op by default too, so nothing changes until you grant one. The client auto-completes the sub commands, the
+The sub command permissions are op by default too, so nothing changes until you grant one.
+
+Players who may create instances should also be able to leave them, so give `create` and `join` together with `leave`.
+Give `create` only along with `max-instances` and `empty-instance-timeout` in the config: every instance stays in memory
+until it is closed. `close` works on any instance, there is no owner, so keep it for staff.
+
+The client auto-completes the sub commands, the
 template names and the instance names, using [libcommand](https://github.com/presentkim-pm/libcommand) `3.2`: it merges
 its overloads into the command list, so it works along with other command completion plugins.
 
@@ -121,7 +129,7 @@ player, when `player-feedback-toggle` is on.
 
 ### Configuration
 
-`plugin_data/PhaseWorld/config.yml`:
+`plugin_data/PhaseWorld/config.yml`, which is read when the server starts: restart the server after a change.
 
 * `join-fade-max-wait` (default `3.0`): the longest time in seconds the camera fade of a join waits for the destination
   chunk. `0` releases the fade as soon as the fade-in is over.
@@ -136,9 +144,11 @@ player, when `player-feedback-toggle` is on.
 * `empty-instance-timeout` (default `0`): close an instance that has had no players for this many seconds, `0` to never
   close one. An instance nobody joined counts from its creation.
 * `template-cache-max-chunks` (default `0`): the most chunks of one template kept in memory, `0` for no limit. The least
-  recently used chunks are dropped over it and read from the template folder again when an instance needs them.
+  recently used chunks are dropped over it and read from the template folder again when an instance needs them. For a template of several
+  thousand chunks, a limit like `1024` keeps the memory in check, and `0` suits small maps.
 
-A value of the wrong type, or out of range, is replaced and a warning is logged.
+A value of the wrong type is replaced by the default, and a value out of range is set to the nearest limit. Both are
+logged as a warning.
 
 ### Languages
 
@@ -203,16 +213,17 @@ $plugin->closeInstance("arena_1#a1b2c3d4e5f6"); // false if there is no such ins
 $world = $plugin->getInstanceWorld("arena_1#a1b2c3d4e5f6");
 ```
 
-To tell the players or move them away before the world is unloaded, add a hook. It runs before `closeInstance()`
-unloads the world, before the empty instance timer closes it, and when the plugin is disabled, while the players are still
-in the world:
+To tell the players or move them away before the world is unloaded, add a hook. It runs when an instance is about to be
+unloaded, whoever does it (`closeInstance()`, the empty instance timer, the disabling of the plugin or another plugin),
+after the `WorldUnloadEvent` and only if nobody cancelled it, while the players are still in the world. The unload goes
+on after the hook, so what you tell the players is true:
 
 ```php
 use kim\present\phaseworld\instance\InstanceCloseReason;
 use pocketmine\world\World;
 
 $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, InstanceCloseReason $reason) : void {
-    // $reason is API, EMPTY_TIMEOUT or PLUGIN_DISABLE
+    // $reason is API, EMPTY_TIMEOUT, PLUGIN_DISABLE or EXTERNAL
 });
 ```
 
@@ -221,9 +232,10 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 | Method | Returns |
 |---|---|
 | `getTemplate(string $name)` | The `TemplateData` of a template, or `null` |
-| `getTemplates()` | Every template, name => `TemplateData` |
-| `getInstances()` | Every instance, world name => template name |
-| `getInstanceNames()` | The names (`template#id`) of every instance |
+| `getTemplates()` | Every template, name => `TemplateData` (read only: do not close them) |
+| `getTemplateNames()` | The names of the loaded templates |
+| `getInstances()` | Every instance, world name (with `.phase_instance/`) => template name |
+| `getInstanceNames()` | The names (`template#id`, no prefix) of every instance |
 | `getInstanceWorld(string $name)` | The world of an instance, or `null` |
 | `getInstanceName(World $world)` | The name of the instance the world is, or `null` |
 | `createInstance(string $template)` | The world name, or `null` |
@@ -240,7 +252,7 @@ $plugin->addInstancePreCloseHook(function(World $world, string $instanceName, In
 |---|---|---|
 | `PhaseWorldInstancePreCreateEvent` | Before the folder and the world of an instance are made | Yes, the creation fails with `CANCELLED` |
 | `PhaseWorldInstanceCreateEvent` | After an instance is created and registered | No |
-| `PhaseWorldInstanceCloseEvent` | When the world of an instance is unloaded and the instance is forgotten | No |
+| `PhaseWorldInstanceCloseEvent` | When the world of an instance is unloaded and the instance is forgotten; `getReason()` tells why | No |
 
 Use `PhaseWorldInstanceCreateEvent` to handle logic right after an instance is created (e.g. initializing a minigame):
 
@@ -259,8 +271,9 @@ class MyListener implements Listener {
 }
 ```
 
-Instances must be made with `createInstanceOrThrow()` or `createInstance()`: they register the instance, call the events and
-clean it up, which a world loaded by hand would miss.
+Make instances with `createInstanceOrThrow()` or `createInstance()`, which also call the create events. An instance world
+that another plugin loads by hand is registered as an instance too (so it can be closed and its template is kept in use),
+but it gets no create event.
 
 ## 📂 Directory Structure
 

@@ -14,13 +14,14 @@ feedback-sound: true
 # The command is shared with the other plugins that use play-sound-utils.
 player-feedback-toggle: false
 
-# Show a hint in the action bar the first time a player uses a feature [bool]
+# Show a hint in the action bar the first time a player arrives in an instance [bool]
+# The hint only mentions the commands that the player has the permission for.
 first-use-hint: true
 
 # The most instances that can be open at once, a new instance is refused over it. [int: >= 0] (default: 0, no limit)
 max-instances: 0
 
-# Close an instance that has had no players for this long. [float: seconds, >= 0] (default: 0, never close)
+# Close an instance that has had no players for this long. [float: seconds, >= 0] (default: 0.0, never close)
 # An instance that nobody joined counts from its creation.
 empty-instance-timeout: 0
 
