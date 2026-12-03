@@ -58,7 +58,7 @@ final class PhaseWorldProvider implements WritableWorldProvider{
         }
 
         // Clone world data for this instance
-        $this->worldData = self::cloneWorldData($this->template->getWorldData());
+        $this->worldData = new InstanceWorldData(self::cloneWorldData($this->template->getWorldData()));
         $this->worldData->setName(basename($path));
 
         $this->minY = $this->template->getMinY();

@@ -198,6 +198,8 @@ final class PhaseWorld extends PluginBase{
         $this->command?->syncNames();
 
         $world = $this->getServer()->getWorldManager()->getWorldByName($worldName);
+        // The instance is never written to the disk, so the autosave has nothing to do but to serialize the entities
+        $world?->setAutoSave(false);
         if($world !== null){
             (new PhaseWorldInstanceCreateEvent($world, $templateName))->call();
         }
