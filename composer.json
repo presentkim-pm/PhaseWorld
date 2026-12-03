@@ -20,7 +20,7 @@
     "phpstan/phpstan-phpunit": "^2.0",
     "phpstan/phpstan-strict-rules": "^2.0",
     "phpunit/phpunit": "^12.0",
-    "presentkim/cameraapi": "^2.0",
+    "presentkim/cameraapi": "^3.0",
     "presentkim/pmmp-test-utils": "^1.0"
   },
   "repositories": [

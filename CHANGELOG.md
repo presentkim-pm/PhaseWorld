@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### ⚠️ Breaking changes
+- The optional [CameraAPI](https://github.com/presentkim-pm/CameraAPI) plugin must be version `3.0` (`presentkim/cameraapi` `^3.0`);
+  the join fade is sent as a `CameraFade` command.
+
 ## 2.8.0 (2026-12-03)
 
 ### 🔄 Changes

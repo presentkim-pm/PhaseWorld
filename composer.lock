@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "018fa5c8aa023179d818f004b03290c1",
+    "content-hash": "8f78648328231f5fec6e5699036a961a",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -2512,16 +2512,16 @@
         },
         {
             "name": "presentkim/cameraapi",
-            "version": "2.0.1",
+            "version": "3.0.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:presentkim-pm/CameraAPI.git",
-                "reference": "f46f4e1189e58fa6b50278d47774ca1cc1eb73a6"
+                "url": "https://github.com/presentkim-pm/CameraAPI.git",
+                "reference": "7f068ba73ba341304406de680af4b3771f9ee784"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/CameraAPI/zipball/f46f4e1189e58fa6b50278d47774ca1cc1eb73a6",
-                "reference": "f46f4e1189e58fa6b50278d47774ca1cc1eb73a6",
+                "url": "https://api.github.com/repos/presentkim-pm/CameraAPI/zipball/7f068ba73ba341304406de680af4b3771f9ee784",
+                "reference": "7f068ba73ba341304406de680af4b3771f9ee784",
                 "shasum": ""
             },
             "require": {
@@ -2530,7 +2530,11 @@
             },
             "require-dev": {
                 "axolotl-pm/pocketmine-mp": "^5.51",
-                "phpunit/phpunit": "^12.0"
+                "phpstan/phpstan": "^2.1",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpstan/phpstan-strict-rules": "^2.0",
+                "phpunit/phpunit": "^12.0",
+                "presentkim/pmmp-test-utils": "^1.0"
             },
             "type": "project",
             "autoload": {
@@ -2544,6 +2548,9 @@
                 }
             },
             "scripts": {
+                "analyse": [
+                    "phpstan analyse --no-progress"
+                ],
                 "test": [
                     "phpunit"
                 ]
@@ -2552,7 +2559,17 @@
                 "LGPL-3.0-or-later"
             ],
             "description": "A simple camera API plugin for axolotl-pm/PocketMine-MP",
-            "time": "2026-12-01T21:11:17+00:00"
+            "support": {
+                "source": "https://github.com/presentkim-pm/CameraAPI/tree/3.0.0",
+                "issues": "https://github.com/presentkim-pm/CameraAPI/issues"
+            },
+            "funding": [
+                {
+                    "type": "patreon",
+                    "url": "https://www.patreon.com/PresentKim"
+                }
+            ],
+            "time": "2026-12-03T14:33:56+00:00"
         },
         {
             "name": "presentkim/pmmp-test-utils",

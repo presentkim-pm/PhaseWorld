@@ -41,7 +41,7 @@
 * [axolotl-pm/PocketMine-MP](https://github.com/axolotl-pm/PocketMine-MP) `5.51` or higher (`plugin.yml` `api: [5.51.0]`),
   which uses BedrockProtocol `64.0.2` (Bedrock `1.26.60`, protocol 2225).
 * PHP `8.4` or higher.
-* Optional: the [CameraAPI](https://github.com/presentkim-pm/CameraAPI) `2.0` plugin adds a fade effect when teleporting.
+* Optional: the [CameraAPI](https://github.com/presentkim-pm/CameraAPI) `3.0` plugin adds a fade effect when teleporting.
 * For the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) `5.44` or higher, use the
   [`legacy/pmmp-5.44`](https://github.com/presentkim-pm/PhaseWorld/tree/legacy/pmmp-5.44) branch.
 

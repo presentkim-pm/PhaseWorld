@@ -28,6 +28,7 @@ declare(strict_types=1);
 namespace kim\present\phaseworld\camera;
 
 use kim\present\cameraapi\Camera;
+use kim\present\cameraapi\command\CameraFade;
 use kim\present\phaseworld\PhaseWorld;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerPostChunkSendEvent;
@@ -83,13 +84,14 @@ final class JoinFadeTracker implements Listener{
         }
 
         $this->cancel($player);
-        // The fade stays dark for the longest wait at most, the release below replaces it
-        Camera::of($player)
-              ->fade()
-              ->in(self::FADE_IN_SECONDS)
-              ->stay($this->maxWaitSeconds)
-              ->out(self::FADE_OUT_SECONDS)
-              ->send();
+        // The fade stays dark for the longest wait at most, the release below replaces it.
+        // A fade lasts 10 seconds at most (CameraAPI 3.0 throws above it), a longer wait ends with the release.
+        Camera::of($player)->apply(
+            CameraFade::create()
+                      ->in(self::FADE_IN_SECONDS)
+                      ->stay(min($this->maxWaitSeconds, CameraFade::MAX_SECONDS))
+                      ->out(self::FADE_OUT_SECONDS)
+        );
         $teleported = $player->teleport($spawn);
 
         $join = new PendingJoin(
@@ -207,12 +209,12 @@ final class JoinFadeTracker implements Listener{
         }
 
         // The screen is dark already: only the fade-out is left
-        Camera::of($player)
-              ->fade()
-              ->in(0.0)
-              ->stay(0.0)
-              ->out(self::FADE_OUT_SECONDS)
-              ->send();
+        Camera::of($player)->apply(
+            CameraFade::create()
+                      ->in(0.0)
+                      ->stay(0.0)
+                      ->out(self::FADE_OUT_SECONDS)
+        );
         $onArrived($player, $player->getWorld()->getFolderName() === $join->worldName);
     }
 
