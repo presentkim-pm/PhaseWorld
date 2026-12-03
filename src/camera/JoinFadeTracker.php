@@ -32,6 +32,7 @@ use kim\present\phaseworld\PhaseWorld;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerPostChunkSendEvent;
 use pocketmine\event\player\PlayerQuitEvent;
+use pocketmine\math\Vector3;
 use pocketmine\player\Player;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\World;
@@ -57,12 +58,13 @@ final class JoinFadeTracker implements Listener{
     ){}
 
     /**
-     * Teleports the player to the safe spawn of the world and calls $onArrived when the fade is released.
+     * Teleports the player to the safe spawn of the world, or to the safe place nearest to $near, and calls $onArrived
+     * when the fade is released.
      *
      * @param \Closure(Player, bool) : void $onArrived Receives whether the player is still in the world
      */
-    public function teleport(Player $player, World $world, \Closure $onArrived) : void{
-        $spawn = $world->getSafeSpawn();
+    public function teleport(Player $player, World $world, \Closure $onArrived, ?Vector3 $near = null) : void{
+        $spawn = $world->getSafeSpawn($near);
         if(!class_exists(Camera::class)){
             $player->teleport($spawn);
             $onArrived($player, true);

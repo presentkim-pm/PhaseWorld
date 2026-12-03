@@ -49,6 +49,7 @@ use pocketmine\permission\Permission;
 use pocketmine\permission\PermissionManager;
 use pocketmine\player\Player;
 use pocketmine\scheduler\ClosureTask;
+use pocketmine\world\Position;
 use pocketmine\world\World;
 use SOFe\AwaitGenerator\Await;
 
@@ -69,10 +70,14 @@ final class PhaseWorldCommand extends BaseCommand{
     private readonly Enum $templateEnum;
     private readonly Enum $instanceEnum;
 
+    /** @var \WeakMap<Player, Position> Where each player was before they moved into an instance */
+    private \WeakMap $returnPoints;
+
     public function __construct(
         private readonly PhaseWorld $plugin,
         private readonly JoinFadeTracker $joinFadeTracker
     ){
+        $this->returnPoints = new \WeakMap();
         parent::__construct(
             "phaseworld",
             $plugin,
@@ -111,6 +116,10 @@ final class PhaseWorldCommand extends BaseCommand{
         $this->addOverload((new NamedOverload($this, "join"))
             ->addParameter((new StringParameter("instance", true))->setEnum($this->instanceEnum)->setDisplayName(self::INSTANCE_DISPLAY_NAME))
             ->setHandler($this->executeJoin(...))
+        );
+        // /phaseworld leave
+        $this->addOverload((new NamedOverload($this, "leave"))
+            ->setHandler($this->executeLeave(...))
         );
         // /phaseworld close [instance] [confirm]
         $this->addOverload((new NamedOverload($this, "close"))
@@ -233,6 +242,51 @@ final class PhaseWorldCommand extends BaseCommand{
 
         $this->teleportToInstance($sender, $world);
         return true;
+    }
+
+    /** @param array<int|string, mixed> $args */
+    private function executeLeave(CommandSender $sender, array $args, Overload $overload) : bool{
+        if(!$sender instanceof Player){
+            $this->sendMessage($sender, "commands.generic.onlyPlayer");
+            return true;
+        }
+
+        $instanceName = $this->plugin->getInstanceName($sender->getWorld());
+        if($instanceName === null){
+            $this->sendFailure($sender, "phaseworld.command.leave.notInInstance");
+            return true;
+        }
+
+        $this->leaveInstance($sender, function(Player $player, bool $arrived) use ($instanceName) : void{
+            if($arrived){
+                $this->sendMessage($player, "phaseworld.command.leave.success", [$instanceName]);
+                $this->playSound($player, FeedbackSounds::success());
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Moves the player out of the instance, to where they were before they moved into an instance, or to the safe spawn
+     * of the default world when that world is gone
+     *
+     * @param \Closure(Player, bool) : void $onArrived
+     */
+    private function leaveInstance(Player $player, \Closure $onArrived) : void{
+        $returnPoint = $this->returnPoints[$player] ?? null;
+        unset($this->returnPoints[$player]);
+
+        $worldManager = $this->plugin->getServer()->getWorldManager();
+        if($returnPoint !== null && $returnPoint->isValid() && $this->plugin->getInstanceName($returnPoint->getWorld()) === null){
+            $this->joinFadeTracker->teleport($player, $returnPoint->getWorld(), $onArrived, $returnPoint);
+            return;
+        }
+
+        $default = $worldManager->getDefaultWorld();
+        if($default === null){
+            return; // the server has no world to move to, the player stays
+        }
+        $this->joinFadeTracker->teleport($player, $default, $onArrived);
     }
 
     /** @param array<int|string, mixed> $args */
@@ -375,6 +429,15 @@ final class PhaseWorldCommand extends BaseCommand{
      */
     private function teleportToInstance(Player $player, World $world) : void{
         $instanceName = basename($world->getFolderName());
+        if($player->getWorld() === $world){
+            $this->sendFailure($player, "phaseworld.command.join.already", [$instanceName]);
+            return;
+        }
+
+        // The place to come back to is where the player was before the first instance, not the previous instance
+        if($this->plugin->getInstanceName($player->getWorld()) === null){
+            $this->returnPoints[$player] = $player->getPosition();
+        }
         $this->joinFadeTracker->teleport(
             $player,
             $world,
