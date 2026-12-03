@@ -700,6 +700,18 @@ final class InstanceManagerTest extends TestCase{
         self::assertFalse($manager->removePreCloseHook($hook));
     }
 
+    public function testAHookWithoutOwnerStillRunsWhileThePluginIsDisabled() : void{
+        $manager = $this->createManager();
+        $world = $this->openInstance($manager, "lobby#1");
+        $calls = 0;
+        $manager->addPreCloseHook(function() use (&$calls) : void{ ++$calls; });
+        $this->host->enabled = false;
+
+        $manager->handleUnload($world, false, true);
+
+        self::assertSame(1, $calls);
+    }
+
     public function testRemoveKeepsTheFolderOfAWorldThatIsStillLoaded() : void{
         $manager = $this->createManager();
         $this->openInstance($manager, "lobby#1");

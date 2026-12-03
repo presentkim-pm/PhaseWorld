@@ -307,11 +307,22 @@ final class PhaseWorld extends PluginBase{
         $player->sendActionBarMessage($this->translate($messageKey, $params, $player));
     }
 
-    /** @param string $name The template name, not case-sensitive */
+    /**
+     * @param string $name The template name, not case-sensitive
+     *
+     * @return TemplateData|null null if no template of the name is loaded
+     */
     public function getTemplate(string $name) : ?TemplateData{
         return $this->templates->get($name);
     }
 
+    /**
+     * @param string $name The template name, not case-sensitive
+     * @param string $path The world folder of the template
+     *
+     * @return bool false if the template could not be loaded: the name is not valid, a template of the name is loaded
+     *              already, or no world provider can read the folder
+     */
     public function loadTemplate(string $name, string $path) : bool{
         return $this->templates->load($name, $path);
     }

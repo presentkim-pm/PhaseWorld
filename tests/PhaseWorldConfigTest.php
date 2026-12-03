@@ -65,6 +65,8 @@ final class PhaseWorldConfigTest extends TestCase{
         self::assertStringContainsString("max-instances-per-player 1", $summary);
         self::assertStringContainsString("create-cooldown off", $summary);
         self::assertStringContainsString("empty-instance-timeout 30s", $summary);
+        self::assertStringContainsString("player-feedback-toggle off", $summary);
+        self::assertStringContainsString("first-use-hint on", $summary);
     }
 
     public function testValuesAreRead() : void{

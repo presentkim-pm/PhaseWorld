@@ -113,6 +113,8 @@ final readonly class PhaseWorldConfig{
         $zero = static fn(int|float $value, string $unit = "") : string => $value > 0 ? $value . $unit : "off";
         return "Settings: toast " . $on($this->toast)
             . ", feedback-sound " . $on($this->feedbackSound)
+            . ", player-feedback-toggle " . $on($this->playerFeedbackToggle)
+            . ", first-use-hint " . $on($this->firstUseHint)
             . ", max-instances " . $zero($this->maxInstances)
             . ", max-instances-per-player " . $zero($this->maxInstancesPerPlayer)
             . ", create-cooldown " . $zero($this->createCooldown, "s")
