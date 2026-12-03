@@ -34,7 +34,8 @@ final class AsyncDirectoryDeleteTask extends AsyncTask{
 
     /**
      * @param \Closure(list<string>) : void|null $onCompleted Called on the main thread with the paths that could not be
-     *                                                         deleted, an empty list when everything was deleted
+     *                                                         deleted, an empty list when everything was deleted.
+     *                                                         The directory itself if the task crashed.
      */
     public function __construct(private readonly string $dir, ?\Closure $onCompleted = null){
         if($onCompleted !== null){
@@ -47,14 +48,13 @@ final class AsyncDirectoryDeleteTask extends AsyncTask{
     }
 
     public function onCompletion() : void{
-        $failed = $this->getResult();
-        if(!is_array($failed)){
-            return; // the task crashed, the server logs it
-        }
+        $result = $this->getResult();
+        // A crashed task has no result (the server logs it), the callback still has to know that it is over
+        $failed = is_array($result) ? array_values(array_filter($result, is_string(...))) : [$this->dir];
 
         $onCompleted = $this->fetchLocal(self::CALLBACK_KEY);
         if($onCompleted instanceof \Closure){
-            $onCompleted(array_values(array_filter($failed, is_string(...))));
+            $onCompleted($failed);
         }
     }
 
