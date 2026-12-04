@@ -12,14 +12,6 @@ permissions:
   phaseworld.command:
     default: op
     description: "Allows using every PhaseWorld command"
-    children:
-      phaseworld.command.list: true
-      phaseworld.command.create: true
-      phaseworld.command.join: true
-      phaseworld.command.leave: true
-      phaseworld.command.close: true
-      phaseworld.command.reload: true
-      phaseworld.command.help: true
   phaseworld.command.list:
     default: op
     description: "Allows listing the templates and the instances"

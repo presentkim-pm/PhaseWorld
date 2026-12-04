@@ -8,6 +8,13 @@
 - `empty-instance-timeout` only closes the instances made with `/phaseworld create`. The instances other plugins make
   with the API are never closed by the timer, they are left to those plugins.
 
+### 🐛 Fixes
+- The plugin enables on PocketMine-MP 5.51.3: `plugin.yml` no longer nests the sub command permissions under `children`
+  (they are added to `phaseworld.command` when the command is made), and the `phaseworld.cmd` permission that the
+  command sets first is registered.
+- A phar built without the toast pack of toast-utils still enables, with a warning, and shows the arrival on the action
+  bar.
+
 ## 2.8.0 (2026-12-03)
 
 ### 🔄 Changes

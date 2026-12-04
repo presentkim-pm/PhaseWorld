@@ -168,10 +168,14 @@ final class PhaseWorldCommand extends BaseCommand{
 
     /**
      * The permissions of the sub commands are children of `phaseworld.command`, so that whoever has the permission of
-     * the command can use every sub command like before.
+     * the command can use every sub command like before. PocketMine no longer reads `children` from plugin.yml, so they
+     * are added here.
      */
     public function recalculatePermission(string $permissionName, string $default) : void{
         if(!str_starts_with($permissionName, self::PERMISSION . ".")){
+            // The `phaseworld.cmd` that the base command sets before the constructor switches to `phaseworld.command`:
+            // it has to exist, or setting it throws
+            parent::recalculatePermission($permissionName, $default);
             return;
         }
 

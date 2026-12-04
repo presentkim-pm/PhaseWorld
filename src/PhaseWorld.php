@@ -50,6 +50,7 @@ use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\player\Player;
 use pocketmine\plugin\Plugin;
 use pocketmine\plugin\PluginBase;
+use pocketmine\resourcepacks\ResourcePackException;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\utils\SingletonTrait;
 use pocketmine\world\format\io\ChunkData;
@@ -109,7 +110,12 @@ final class PhaseWorld extends PluginBase{
         }
 
         if($this->config->toast){
-            ToastUtils::register($this);
+            try{
+                ToastUtils::register($this);
+            }catch(ResourcePackException $e){
+                // The phar was built without the pack of toast-utils: the arrival is shown on the action bar instead
+                $this->getLogger()->warning("Could not register the toast resource pack, toasts fall back to the action bar: " . $e->getMessage());
+            }
         }
 
         // Delay loading to ensure all custom block plugins are loaded
