@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 (2026-12-05)
 
 ### ⚠️ Breaking changes
 - The optional [CameraAPI](https://github.com/presentkim-pm/CameraAPI) plugin must be version `3.0` (`presentkim/cameraapi` `^3.0`);
