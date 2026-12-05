@@ -1125,16 +1125,16 @@
         },
         {
             "name": "presentkim/libcommand",
-            "version": "3.2.0",
+            "version": "3.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/presentkim-pm/libcommand.git",
-                "reference": "49b841c64d61eb0601624ae25c7ad9fe80c4f2fa"
+                "reference": "7cccc3758ffe7c41e6e1c5b0c95e1782376d24db"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/presentkim-pm/libcommand/zipball/49b841c64d61eb0601624ae25c7ad9fe80c4f2fa",
-                "reference": "49b841c64d61eb0601624ae25c7ad9fe80c4f2fa",
+                "url": "https://api.github.com/repos/presentkim-pm/libcommand/zipball/7cccc3758ffe7c41e6e1c5b0c95e1782376d24db",
+                "reference": "7cccc3758ffe7c41e6e1c5b0c95e1782376d24db",
                 "shasum": ""
             },
             "require": {
@@ -1161,9 +1161,9 @@
             "description": "Command library for PocketMine-MP: typed parameters, overloads, subcommands and client-side autocompletion",
             "support": {
                 "issues": "https://github.com/presentkim-pm/libcommand/issues",
-                "source": "https://github.com/presentkim-pm/libcommand/tree/3.2.0"
+                "source": "https://github.com/presentkim-pm/libcommand/tree/3.2.1"
             },
-            "time": "2026-12-02T02:53:32+00:00"
+            "time": "2026-12-05T01:14:11+00:00"
         },
         {
             "name": "presentkim/libmultilingual",
