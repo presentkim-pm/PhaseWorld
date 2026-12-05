@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.2 (2026-12-05)
+
+### 🐛 Fixes
+- Players can join again when PhaseWorld is installed: the bundled libcommand is 3.2.1, whose command listener no longer
+  reads the single target of a packet at `$targets[0]` (`DataPacketSendEvent` keeps the keys of the session list, so the
+  join crashed on the `AvailableCommandsPacket`).
+
 ## 3.0.1 (2026-12-05)
 
 ### 🐛 Fixes
