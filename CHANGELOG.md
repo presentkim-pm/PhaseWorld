@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1 (2026-12-05)
+
+### 🐛 Fixes
+- The phar includes the toast resource pack of toast-utils again (fixed in the plugin builder), so the arrival is shown as
+  a toast instead of falling back to the action bar.
+
 ## 3.0.0 (2026-12-05)
 
 ### ⚠️ Breaking changes
